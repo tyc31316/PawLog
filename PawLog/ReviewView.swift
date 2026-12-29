@@ -106,6 +106,8 @@ struct ReviewView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var model = ReviewModel()
     @AppStorage("draftLanguage") private var language = DraftLanguage.english
+    /// Off: sent photos go to the to-delete album. On: they are deleted right away.
+    @AppStorage("deleteAfterSending") private var deleteAfterSending = false
     @State private var draft = ""
     @State private var status: String?
     @State private var prepared = false
@@ -181,9 +183,13 @@ struct ReviewView: View {
             Text("2. 打開 Rover 貼上並選照片").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered).disabled(!prepared)
+        Toggle("傳送後直接刪除選取的照片", isOn: $deleteAfterSending).disabled(working)
         Button { Task { await finish() } } label: { Text("3. 已經傳給主人了").frame(maxWidth: .infinity) }
             .buttonStyle(.borderedProminent).disabled(working)
-        Text("按下後，選取的照片會加進「\(PhotoLibrary.sentAlbumName)」相簿，不會自動刪除。").font(.footnote).foregroundStyle(.secondary)
+        Text(deleteAfterSending
+             ? "按下後，iOS 會先請你確認，再刪除選取的 \(model.selected.count) 張照片。使用 iCloud 照片時，其他裝置上的也會一起刪除。"
+             : "按下後，選取的照片會加進「\(PhotoLibrary.sentAlbumName)」相簿，不會自動刪除。")
+            .font(.footnote).foregroundStyle(.secondary)
     }
 
     private func grid(_ photos: [ReviewPhoto]) -> some View {
@@ -241,13 +247,23 @@ struct ReviewView: View {
         }
     }
 
-    /// Records the update first, so it is kept even if the album fails; in that case stay here so the button can be tapped again.
+    /// Records the update first, so it is kept even if handling the photos fails or is declined; in that case stay here so the button can be tapped again.
     private func finish() async {
         working = true
         defer { working = false }
         store.finishUpdate(dogID: dog.id, assignments: model.assignments(for: dog.id), at: startedAt)
+        let ids = Array(model.selected)
+        if deleteAfterSending {
+            do {
+                if try await PhotoLibrary.delete(ids) { dismiss() }
+                else { status = "更新已記錄，照片沒有刪除。可以再按一次，或關掉直接刪除，改放進「\(PhotoLibrary.sentAlbumName)」相簿。" }
+            } catch {
+                status = "更新已記錄，但照片沒能刪除：\(error.localizedDescription)"
+            }
+            return
+        }
         do {
-            try await PhotoLibrary.addToSentAlbum(Array(model.selected))
+            try await PhotoLibrary.addToSentAlbum(ids)
             dismiss()
         } catch {
             status = "更新已記錄，但照片沒能放進「\(PhotoLibrary.sentAlbumName)」相簿：\(error.localizedDescription)"

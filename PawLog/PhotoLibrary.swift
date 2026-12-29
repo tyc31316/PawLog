@@ -66,6 +66,19 @@ enum PhotoLibrary {
         }
     }
 
+    /// Deletes photos from the library. iOS always asks the user first; returns false if they decline.
+    /// Deleted photos stay in Recently Deleted for a while, where they can be recovered.
+    static func delete(_ ids: [String]) async throws -> Bool {
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        guard assets.count > 0 else { return true }
+        do {
+            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(assets) }
+            return true
+        } catch let error as PHPhotosError where error.code == .userCancelled {
+            return false
+        }
+    }
+
     private static func album(named name: String) -> PHAssetCollection? {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "title = %@", name)
