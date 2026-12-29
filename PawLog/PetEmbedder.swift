@@ -2,9 +2,9 @@ import CoreImage
 import CoreML
 import Vision
 
-/// 認狗：先去背，再用寵物個體辨識模型取特徵。同樣只在手機上執行。
+/// Recognizes dogs: removes the background, then extracts features with a pet re-identification model. Also runs only on the phone.
 final class PetEmbedder {
-    /// 模型只載入一次，之後重複使用。
+    /// The model is loaded once and then reused.
     static let shared = Result { try PetEmbedder() }
 
     private let model: MLModel
@@ -22,7 +22,7 @@ final class PetEmbedder {
         self.constraint = constraint
     }
 
-    /// 輸入裁切好的狗。去背失敗時改用原本的裁切圖。
+    /// Takes an image cropped to the dog. Falls back to the original crop if background removal fails.
     func embedding(_ crop: CGImage) throws -> [Float] {
         let image = (try? cutout(crop)) ?? crop
         let input = try MLFeatureValue(cgImage: image, constraint: constraint, options: [
@@ -33,7 +33,7 @@ final class PetEmbedder {
         return (0..<array.count).map { array[$0].floatValue }
     }
 
-    /// 把背景換成模型訓練時的平均色；找不到主體時回傳 nil。
+    /// Replaces the background with the mean color used in model training; returns nil if no subject is found.
     func cutout(_ image: CGImage) throws -> CGImage? {
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: image)
@@ -45,7 +45,7 @@ final class PetEmbedder {
         return context.createCGImage(masked.composited(over: background), from: masked.extent)
     }
 
-    /// 特徵都是單位長度，所以內積就是相似度；0 代表相同。
+    /// Features are unit length, so the dot product is the similarity; 0 means identical.
     static func distance(_ a: [Float], _ b: [Float]) -> Float {
         1 - zip(a, b).reduce(0) { $0 + $1.0 * $1.1 }
     }

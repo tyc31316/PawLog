@@ -1,10 +1,10 @@
 import CloudKit
 import Foundation
 
-/// 每筆資料在 iCloud 的名稱，同時決定它的種類。
+/// The name of each item in iCloud, which also determines its type.
 enum SyncName: Hashable {
     case dog(UUID), event(UUID)
-    /// 上次傳更新給主人的時間。和狗的資料分開，兩人同時編輯也不會互相蓋掉。
+    /// When the owner was last sent an update. Kept apart from the dog's data so simultaneous edits don't overwrite each other.
     case update(UUID)
     case photo(String)
 
@@ -38,34 +38,34 @@ enum SyncName: Hashable {
         }
     }
 
-    /// 檔名來自另一台手機，先檢查格式再拿來當路徑。
+    /// File names come from the other phone, so check the format before using one as a path.
     static func isPhoto(_ name: String) -> Bool { name.wholeMatch(of: #/ref-[0-9A-Fa-f-]{36}\.jpg/#) != nil }
 }
 
-/// 存在 data.json 裡的同步進度；和資料一起寫入，才不會只存到一半。
+/// Sync progress stored in data.json; written together with the data so a save is never half done.
 struct SyncState: Codable {
     struct Change: Codable, Equatable {
         var modified: Date
         var deleted = false
     }
 
-    /// 共用資料的擁有者；nil 代表資料在自己的 iCloud。
+    /// The owner of the shared data; nil means the data is in your own iCloud.
     var zoneOwner: String?
     var engine: CKSyncEngine.State.Serialization?
-    /// 還沒上傳的變更，以 iCloud 名稱為鍵。
+    /// Changes not uploaded yet, keyed by iCloud name.
     var dirty: [String: Change] = [:]
-    /// CloudKit 用來判斷版本衝突的資訊。
+    /// Information CloudKit uses to detect version conflicts.
     var systemFields: [String: Data] = [:]
-    /// 比狗先收到的更新時間，等狗的資料到了再用。
+    /// Update times that arrived before their dog; applied once the dog's data arrives.
     var waitingUpdates: [UUID: Date] = [:]
 
     var zoneID: CKRecordZone.ID { .init(zoneName: Self.zoneName, ownerName: zoneOwner ?? CKCurrentUserDefaultName) }
     static let zoneName = "PawLog"
 }
 
-/// 資料和 iCloud 紀錄之間的轉換與合併。較晚修改的為準，刪除永遠優先。
+/// Converts and merges between local data and iCloud records. The later edit wins; deletion always takes priority.
 extension Store {
-    /// 準備要上傳的紀錄；資料已經不在時回傳 nil。
+    /// Prepares a record for upload; returns nil if the data no longer exists.
     func record(for text: String) -> CKRecord? {
         guard let cloud, let change = cloud.dirty[text], !change.deleted, let name = SyncName(text) else { return nil }
         let record = cloud.systemFields[text].flatMap(Self.decodeSystemFields)
@@ -91,7 +91,7 @@ extension Store {
         return record
     }
 
-    /// 套用 iCloud 上的版本；本機有更晚的修改或已刪除時保留本機的。
+    /// Applies versions from iCloud; keeps the local one if it was edited later or deleted.
     func receive(_ records: [CKRecord]) {
         changeCloudData { data, cloud in
             for record in records {
@@ -122,7 +122,7 @@ extension Store {
                 data.dogs.append(dog)
             }
         case .event(let id):
-            // 紀錄可能比狗先到，所以先存起來。
+            // An event may arrive before its dog, so store it now.
             guard let event = body.flatMap({ try? JSONDecoder().decode(CareEvent.self, from: $0) }), event.id == id else { return }
             data.events.removeAll { $0.id == id }
             data.events.append(event)
@@ -139,7 +139,7 @@ extension Store {
         }
     }
 
-    /// 另一台刪掉的資料，這台也刪掉。
+    /// Data deleted on the other phone is deleted here too.
     func receiveDeletions(_ names: [String]) {
         changeCloudData { data, cloud in
             for text in names {
@@ -158,7 +158,7 @@ extension Store {
         }
     }
 
-    /// 上傳成功。上傳途中又改過的項目會留著，下次再送。
+    /// Upload succeeded. Items changed again during the upload stay queued for next time.
     func didSave(_ records: [CKRecord]) {
         changeCloudData { _, cloud in
             for record in records {
@@ -171,7 +171,7 @@ extension Store {
         }
     }
 
-    /// 還沒上傳就被刪掉的資料，不用再送。
+    /// Data deleted before it was uploaded no longer needs to be sent.
     func dropMissing(_ text: String) {
         changeCloudData { _, cloud in
             if cloud.dirty[text]?.deleted == false { cloud.dirty[text] = nil }

@@ -10,7 +10,7 @@ enum PhotoLibrary {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 
-    /// 最新的在前；一次最多 scanLimit 張。
+    /// Newest first; at most scanLimit photos at a time.
     static func photos(since date: Date) -> [PHAsset] {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "creationDate > %@", date as NSDate)
@@ -32,7 +32,7 @@ enum PhotoLibrary {
         }
     }
 
-    /// 把相簿內容換成這次選的照片（只改相簿，不會刪除照片）。
+    /// Replaces the album's contents with the photos chosen this time (changes only the album; never deletes photos).
     static func fillAlbum(with ids: [String]) async throws {
         let options = PHFetchOptions()
         options.predicate = NSPredicate(format: "title = %@", albumName)

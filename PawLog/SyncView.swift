@@ -59,7 +59,7 @@ private struct SharingItem: Identifiable {
     var id: CKRecord.ID { share.recordID }
 }
 
-/// 系統的 iCloud 邀請畫面。
+/// The system's iCloud invitation screen.
 private struct ShareSheet: UIViewControllerRepresentable {
     let share: CKShare
     let sync: CloudSync
@@ -83,7 +83,7 @@ private struct ShareSheet: UIViewControllerRepresentable {
         func itemTitle(for controller: UICloudSharingController) -> String? { "狗狗日誌" }
         func cloudSharingController(_ controller: UICloudSharingController, failedToSaveShareWithError error: Error) {}
         func cloudSharingControllerDidStopSharing(_ controller: UICloudSharingController) {
-            // 擁有者停止共用後，自己的資料照常同步。
+            // After the owner stops sharing, their own data keeps syncing as usual.
             if sync.isGuest { sync.turnOff(because: "已離開共用，同步已停止。這台手機的資料還在。") }
         }
     }

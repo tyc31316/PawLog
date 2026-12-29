@@ -4,29 +4,29 @@ var failed = 0
 func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !ok { failed += 1 } }
 
 let a = UUID(), b = UUID()
-check(MatchRules.suggest([:]) == nil, "沒有參考照就不建議")
-check(MatchRules.suggest([a: 0.4, b: 0.9]) == Suggestion(dogID: a, isClear: true), "差距大是明確")
-check(MatchRules.suggest([a: 0.85, b: 0.9]) == Suggestion(dogID: a, isClear: false), "差距小要確認")
-check(MatchRules.suggest([a: 0.0001, b: 0.002])?.isClear == false, "特徵幾乎相同時不能算明確")
-check(MatchRules.suggest([a: 0.1])?.isClear == false, "只有一隻可比時要確認")
+check(MatchRules.suggest([:]) == nil, "no suggestion without reference photos")
+check(MatchRules.suggest([a: 0.4, b: 0.9]) == Suggestion(dogID: a, isClear: true), "a large gap is clear")
+check(MatchRules.suggest([a: 0.85, b: 0.9]) == Suggestion(dogID: a, isClear: false), "a small gap needs confirmation")
+check(MatchRules.suggest([a: 0.0001, b: 0.002])?.isClear == false, "nearly identical features are not clear")
+check(MatchRules.suggest([a: 0.1])?.isClear == false, "a single candidate needs confirmation")
 
 let t = Date(timeIntervalSince1970: 1_800_000_000)
 func p(_ id: String, _ s: Double, _ q: Float, _ clear: Bool = true) -> RankedPhoto { .init(id: id, date: t + s, quality: q, isClear: clear) }
-check(MatchRules.pick([p("x", 0, 0.2), p("y", 3, 0.8), p("z", 60, 0.1)]) == ["y", "z"], "連拍只留最好的")
-check(MatchRules.pick([p("x", 0, 0.9, false), p("y", 60, 0.1)]) == ["y", "x"], "明確的優先")
-check(MatchRules.pick((0..<9).map { p("\($0)", Double($0) * 60, 0) }).count == 5, "最多五張")
-check(MatchRules.pick([p("x", 0, 0.9), p("y", 60, 0.1)], isDuplicate: { _, _ in true }) == ["x"], "重複畫面只留一張")
+check(MatchRules.pick([p("x", 0, 0.2), p("y", 3, 0.8), p("z", 60, 0.1)]) == ["y", "z"], "only the best of a burst is kept")
+check(MatchRules.pick([p("x", 0, 0.9, false), p("y", 60, 0.1)]) == ["y", "x"], "clear matches come first")
+check(MatchRules.pick((0..<9).map { p("\($0)", Double($0) * 60, 0) }).count == 5, "at most five photos")
+check(MatchRules.pick([p("x", 0, 0.9), p("y", 60, 0.1)], isDuplicate: { _, _ in true }) == ["x"], "only one of the duplicates is kept")
 
 var dog = Dog(); dog.name = "Momo"
 var cal = Calendar(identifier: .gregorian); cal.timeZone = .gmt
 dog.stayStart = cal.date(from: .init(year: 2027, month: 1, day: 1, hour: 15))!
 dog.stayEnd = cal.date(from: .init(year: 2027, month: 1, day: 3))!
-check(dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 3, hour: 23))!, calendar: cal), "結束日整天都算")
-check(!dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 4))!, calendar: cal), "隔天就不算")
+check(dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 3, hour: 23))!, calendar: cal), "the whole end day counts")
+check(!dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 4))!, calendar: cal), "the day after does not count")
 
 let events = [CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: a, kind: .medicine)]
 let text = DraftWriter.draft(dog: dog, events: events, language: .english)
-check(text.contains("Walks: 2") && !text.contains("Medication") && !text.contains("Meals"), "草稿不含未記錄或別隻狗的事")
+check(text.contains("Walks: 2") && !text.contains("Medication") && !text.contains("Meals"), "draft omits unlogged events and other dogs")
 
 @MainActor func storeChecks() throws {
 let folder = URL.temporaryDirectory.appendingPathComponent("pawlog-\(UUID())")
@@ -36,14 +36,14 @@ let ref = try store.writeReference(Data([1]))
 dog.referenceFiles = [ref]; store.save(dog)
 store.finishUpdate(dogID: dog.id, assignments: ["photo": [dog.id]], at: t)
 let again = Store(folder: folder)
-check(again.dog(dog.id)?.lastUpdate == t && again.events(for: dog.id).count == 1 && again.confirmed["photo"] == [dog.id], "重開後資料還在")
+check(again.dog(dog.id)?.lastUpdate == t && again.events(for: dog.id).count == 1 && again.confirmed["photo"] == [dog.id], "data survives reopening")
 again.add(CareEvent(dogID: dog.id, kind: .meal, date: t + 60))
-check(again.events(for: dog.id, since: again.dog(dog.id)?.lastUpdate).contains { $0.date == t + 60 }, "準備更新期間的新紀錄留到下次")
+check(again.events(for: dog.id, since: again.dog(dog.id)?.lastUpdate).contains { $0.date == t + 60 }, "events logged while preparing an update are kept for next time")
 again.delete(again.dog(dog.id)!)
-check(again.confirmed.isEmpty && !FileManager.default.fileExists(atPath: again.referenceURL(ref).path), "刪除會清掉照片與歸屬")
+check(again.confirmed.isEmpty && !FileManager.default.fileExists(atPath: again.referenceURL(ref).path), "deleting removes photos and assignments")
 try Data("broken".utf8).write(to: folder.appendingPathComponent("data.json"))
 let broken = Store(folder: folder); broken.save(dog)
-check(broken.errorMessage != nil && (try! String(contentsOf: folder.appendingPathComponent("data.json"), encoding: .utf8)) == "broken", "壞檔不會被蓋掉")
+check(broken.errorMessage != nil && (try! String(contentsOf: folder.appendingPathComponent("data.json"), encoding: .utf8)) == "broken", "a corrupt file is not overwritten")
 try FileManager.default.removeItem(at: folder)
 }
 try storeChecks()
@@ -56,10 +56,10 @@ final class FakeCenter: ReminderCenter {
 }
 let center = FakeCenter()
 await Reminders.reschedule([], center: center)
-check(center.asked == 0, "沒有狗時不詢問通知權限")
+check(center.asked == 0, "no permission request without dogs")
 var staying = Dog(); staying.lastUpdate = .now
 await Reminders.reschedule([staying], center: center)
-check(center.pending == [staying.id.uuidString], "寄養中的狗會排提醒")
+check(center.pending == [staying.id.uuidString], "a staying dog gets a reminder")
 await Reminders.reschedule([], center: center)
-check(center.pending.isEmpty, "刪掉最後一隻狗會清掉提醒")
+check(center.pending.isEmpty, "deleting the last dog clears reminders")
 exit(failed == 0 ? 0 : 1)

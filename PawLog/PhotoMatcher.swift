@@ -7,7 +7,7 @@ import Vision
 
 struct Suggestion: Equatable {
     var dogID: UUID
-    /// true 代表明顯比第二名像；false 代表要特別留意。
+    /// true means clearly closer than the runner-up; false means it needs a careful look.
     var isClear: Bool
 }
 
@@ -25,24 +25,24 @@ struct RankedPhoto {
     var isClear: Bool
 }
 
-/// 比對規則（不含 Vision，方便測試）。
+/// Matching rules (no Vision, so they are easy to test).
 enum MatchRules {
-    /// 最佳距離要小於第二名的這個比例，才算「明顯像」。實際照片試用後可再調整。
+    /// The best distance must be below this fraction of the runner-up's to count as a clear match. Can be tuned after trying real photos.
     static let clearRatio: Float = 0.88
-    /// 兩隻的距離至少要差這麼多；特徵幾乎相同時不能算明確。
+    /// The two distances must differ by at least this much; nearly identical features can't count as clear.
     static let minimumGap: Float = 0.05
     static let burstSeconds: TimeInterval = 10
 
     static func suggest(_ distances: [UUID: Float]) -> Suggestion? {
         let sorted = distances.sorted { $0.value < $1.value }
         guard let best = sorted.first else { return nil }
-        // 只有一隻狗可比時沒有對照組，所以一律標為待確認。
+        // With only one dog to compare there is no contrast, so always mark it as needing confirmation.
         guard sorted.count > 1 else { return Suggestion(dogID: best.key, isClear: false) }
         return Suggestion(dogID: best.key, isClear: best.value < sorted[1].value * clearRatio
             && sorted[1].value - best.value >= minimumGap)
     }
 
-    /// 先選明確的、再看畫質；相近時間的連拍和幾乎相同的照片只留一張。
+    /// Prefers clear matches, then quality; keeps only one photo from a burst or a set of near duplicates.
     static func pick(_ photos: [RankedPhoto], limit: Int = 5,
                      isDuplicate: (String, String) -> Bool = { _, _ in false }) -> [String] {
         let ordered = photos.sorted { ($0.isClear ? 1 : 0, $0.quality) > ($1.isClear ? 1 : 0, $1.quality) }
@@ -57,9 +57,9 @@ enum MatchRules {
     }
 }
 
-/// 所有辨識都在手機上執行，相簿裡的照片不會上傳。
+/// All recognition runs on the phone; photos in the library are never uploaded.
 actor PhotoMatcher {
-    /// 模擬器的 Vision 對所有圖片都回傳幾乎相同的特徵，只能手動標記。
+    /// Vision in the simulator returns nearly identical features for every image, so photos can only be tagged by hand.
     #if targetEnvironment(simulator)
     static let canCompare = false
     #else
@@ -68,7 +68,7 @@ actor PhotoMatcher {
 
     private var references: [UUID: [[Float]]] = [:]
 
-    /// 回傳沒有可用參考照的狗。
+    /// Returns the dogs that have no usable reference photos.
     func loadReferences(_ files: [UUID: [URL]]) throws -> Set<UUID> {
         references = [:]
         guard Self.canCompare else { return [] }
@@ -129,7 +129,7 @@ actor PhotoMatcher {
         return print
     }
 
-    /// 畫質分數只影響排序，失敗時當作普通照片。
+    /// The quality score only affects ordering; on failure, treat the photo as average.
     private static func quality(_ image: CGImage) -> Float {
         let request = VNCalculateImageAestheticsScoresRequest()
         try? perform(request, image)
@@ -138,7 +138,7 @@ actor PhotoMatcher {
 
     private static func perform(_ request: VNRequest, _ image: CGImage) throws {
         #if targetEnvironment(simulator)
-        // 模擬器沒有 Neural Engine，改用 CPU。
+        // The simulator has no Neural Engine, so use the CPU.
         for (stage, devices) in try request.supportedComputeStageDevices {
             if let cpu = devices.first(where: { if case .cpu = $0 { true } else { false } }) {
                 request.setComputeDevice(cpu, for: stage)
@@ -150,7 +150,7 @@ actor PhotoMatcher {
 }
 
 enum ImageTools {
-    /// 解碼並轉正，長邊最多 maxSide。
+    /// Decodes and applies the orientation; the long side is at most maxSide.
     static func decode(_ data: Data, maxSide: Int = 1024) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -160,7 +160,7 @@ enum ImageTools {
         ] as CFDictionary)
     }
 
-    /// 重新編碼成 JPEG，同時去掉 GPS 等原始資訊。
+    /// Re-encodes as JPEG, which also strips GPS and other original metadata.
     static func jpeg(_ image: CGImage) -> Data? {
         let data = NSMutableData()
         guard let out = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
@@ -168,7 +168,7 @@ enum ImageTools {
         return CGImageDestinationFinalize(out) ? data as Data : nil
     }
 
-    /// Vision 的座標原點在左下，CGImage 在左上。
+    /// Vision's origin is at the bottom left; CGImage's is at the top left.
     static func pixelRect(_ box: CGRect, in size: CGSize) -> CGRect {
         CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height,
                width: box.width * size.width, height: box.height * size.height)

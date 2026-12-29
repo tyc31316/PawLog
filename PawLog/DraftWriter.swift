@@ -5,7 +5,7 @@ enum DraftLanguage: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 只根據紀錄寫草稿：沒有記錄的事（例如有沒有吃藥）絕不會出現。
+/// Writes the draft only from logged events: anything not logged (such as whether medicine was given) never appears.
 enum DraftWriter {
     static func draft(dog: Dog, events: [CareEvent], language: DraftLanguage) -> String {
         let events = events.filter { $0.dogID == dog.id }.sorted { $0.date < $1.date }

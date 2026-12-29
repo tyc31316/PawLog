@@ -9,10 +9,10 @@ struct Dog: Identifiable, Codable, Hashable {
     var stayEnd = Calendar.current.date(byAdding: .day, value: 3, to: .now) ?? .now
     var updateIntervalHours = 6
     var lastUpdate: Date?
-    /// 參考照片的檔名，實際檔案由 Store 管理。
+    /// File names of the reference photos; Store manages the actual files.
     var referenceFiles: [String] = []
 
-    /// 寄養期間（結束日當天整天都算）。
+    /// Whether the date falls within the stay (the whole end day counts).
     func isStaying(at date: Date, calendar: Calendar = .current) -> Bool {
         let start = calendar.startOfDay(for: stayStart)
         let lastDay = calendar.startOfDay(for: stayEnd)

@@ -87,12 +87,12 @@ final class ReviewModel: ObservableObject {
         guard let i = photos.firstIndex(where: { $0.id == photoID }) else { return }
         photos[i].dogIDs.formSymmetricDifference([dogID])
         photos[i].isConfirmed = true
-        // 只有把這隻狗的標籤拿掉時才取消選取；改別隻的標籤不影響。
+        // Deselect only when this dog's tag is removed; changing another dog's tag has no effect.
         if dogID == current && !photos[i].dogIDs.contains(current) { selected.remove(photoID) }
     }
 
-    /// 選取且標籤是這隻狗的照片視為已確認，加上手動改過歸屬的照片。
-    /// 選了標籤不符的照片時不記錄歸屬，避免把認錯的標籤存成已確認。
+    /// Selected photos tagged with this dog count as confirmed, along with photos whose tags were changed by hand.
+    /// Selected photos without this dog's tag are not recorded, so a wrong tag is never saved as confirmed.
     func assignments(for current: UUID) -> [String: Set<UUID>] {
         Dictionary(uniqueKeysWithValues: photos
             .filter { $0.isConfirmed || (selected.contains($0.id) && $0.dogIDs.contains(current)) }
@@ -110,7 +110,7 @@ struct ReviewView: View {
     @State private var status: String?
     @State private var prepared = false
     @State private var working = false
-    /// 開始準備這次更新的時間；之後才拍的照片要留到下次。
+    /// When preparation of this update began; photos taken later are left for the next one.
     @State private var startedAt = Date.now
     let dog: Dog
 
@@ -223,7 +223,7 @@ struct ReviewView: View {
     private func label(_ photo: ReviewPhoto) -> String {
         let names = store.dogs.filter { photo.dogIDs.contains($0.id) }.map(\.name).joined(separator: "、")
         if names.isEmpty { return "是誰？" }
-        // 不確定的只標在這隻狗的照片上，因為 isClear 是針對牠計算的。
+        // Mark uncertainty only on this dog's photos, because isClear is calculated for this dog.
         return photo.dogIDs.contains(dog.id) && !photo.isClear && !photo.isConfirmed ? "\(names)？" : names
     }
 
@@ -232,8 +232,8 @@ struct ReviewView: View {
         draft = DraftWriter.draft(dog: dog, events: store.events(for: dog.id, since: since), language: language)
     }
 
-    /// Rover 沒有公開 app 連結，rover.com 網址只會開網頁。
-    /// 先試 rover://（未經官方文件確認），不行就開 App Store 頁面，那裡有「打開」按鈕。
+    /// Rover has no public app link; rover.com URLs only open the website.
+    /// Try rover:// first (not confirmed by official docs), then fall back to the App Store page, which has an Open button.
     private func openRover() {
         openURL(URL(string: "rover://")!) { opened in
             guard !opened else { return }

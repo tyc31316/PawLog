@@ -1,37 +1,37 @@
-# 狗狗日誌（PawLog）
+# PawLog (狗狗日誌)
 
-獨立的 iOS 18+ 原型，不連接 Rover。需要 Xcode 16 以上。
+A standalone prototype for iOS 18+; it does not connect to Rover. Requires Xcode 16 or later. The app's interface is in Chinese.
 
-1. 用 Xcode 打開 `PawLog.xcodeproj`。
-2. 在 Signing & Capabilities 選你的 Team，並把 Bundle Identifier 改成自己的。
-3. 用傳輸線接上 iPhone，在 Xcode 上方選它，按 Run。
-4. 依提示開啟 iPhone 的「開發者模式」；若顯示不受信任的開發者，到「設定 → 一般 → VPN 與裝置管理」按信任。
+1. Open `PawLog.xcodeproj` in Xcode.
+2. Under Signing & Capabilities, choose your Team and change the Bundle Identifier to your own.
+3. Connect your iPhone with a cable, select it at the top of Xcode, and press Run.
+4. Follow the prompts to turn on Developer Mode on the iPhone. If it reports an untrusted developer, go to Settings → General → VPN & Device Management and tap Trust.
 
-模擬器的 Vision 無法比對照片，只能手動標記；自動認狗請在 iPhone 上測試。
+Vision can't compare photos in the simulator, so there you can only tag them by hand. Test automatic dog recognition on an iPhone.
 
-## iCloud 同步（目前關閉）
+## iCloud sync (currently off)
 
-免費的開發者帳號不能使用 iCloud，所以先關閉。有付費帳號後這樣打開：
+Free developer accounts can't use iCloud, so sync is off for now. Once you have a paid account, turn it on like this:
 
-1. 把 `PawLog/CloudSync.swift` 的 `isAvailable` 改成 `true`。
-2. 在 Xcode 的 Build Settings 搜尋 Code Signing Entitlements，Debug 和 Release 都填 `PawLog.entitlements`。
+1. Change `isAvailable` to `true` in `PawLog/CloudSync.swift`.
+2. In Xcode's Build Settings, search for Code Signing Entitlements and enter `PawLog.entitlements` for both Debug and Release.
 
-需要付費的 Apple Developer Program。資料存在邀請人的 iCloud 私人空間，另一人用邀請連結加入。
+This requires the paid Apple Developer Program. Data is stored in the inviter's private iCloud space, and the other person joins with an invitation link.
 
-第一次設定：
+First-time setup:
 
-1. 在 Xcode 的 Signing & Capabilities 選付費的 Team，確認 iCloud 容器 `iCloud.<Bundle Identifier>` 有打勾、沒有紅字。
-2. 用 Xcode 裝到自己的 iPhone，按左上角的雲朵開啟同步。
-3. 新增一隻有參考照片的狗、記一筆紀錄、按一次「已經傳給主人了」，再按「邀請另一半」送出邀請。這樣所有資料類型都會在開發環境建立。
-4. 到 [CloudKit Console](https://icloud.developer.apple.com) 選這個容器，按 Deploy Schema Changes 部署到 Production。**沒做這步，TestFlight 和 App Store 版本無法同步。** 之後新增資料類型或欄位時也要再做一次。
+1. In Xcode's Signing & Capabilities, choose the paid Team and confirm that the iCloud container `iCloud.<Bundle Identifier>` is checked and not shown in red.
+2. Install the app on your own iPhone from Xcode, then tap the cloud at the top left to turn on sync.
+3. Add a dog with a reference photo, log one event, tap 「已經傳給主人了」 (Already sent to the owner) once, then tap 「邀請另一半」 (Invite your partner) to send an invitation. This creates every record type in the development environment.
+4. In the [CloudKit Console](https://icloud.developer.apple.com), select this container and click Deploy Schema Changes to deploy to Production. **Without this step, TestFlight and App Store builds can't sync.** Repeat it whenever you add a record type or field.
 
-Xcode 安裝的版本用開發環境，TestFlight 用正式環境，兩邊資料不相通。兩人都要用同一種版本，換到 TestFlight 後要重新開啟同步和邀請。
+Builds installed from Xcode use the development environment and TestFlight uses production; data is not shared between them. Both people must use the same kind of build, and after moving to TestFlight you need to turn on sync and send the invitation again.
 
-- 同步狗狗資料、參考照片、照顧紀錄和上次更新時間。相簿裡的照片和照片歸屬只留在各自的手機。
-- 同一筆資料兩邊都改過時，較晚修改的為準；刪除永遠優先。
+- Dog details, reference photos, care events and the last update time are synced. Photos in the library and photo assignments stay on each phone.
+- If both sides edited the same item, the later edit wins; deletion always takes priority.
 
-`Checks/` 是不需要 Xcode 的檢查程式，不會包進 app。
-比對的寬鬆程度在 `PawLog/PhotoMatcher.swift` 的 `clearRatio`。
+`Checks/` contains check programs that don't need Xcode and are not bundled into the app.
+How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.
 
-認狗時會先用 Vision 找出狗並去背，再用 `PawLog/PetRecognition.mlpackage` 比對。
-模型由 [pet-recognition-small](https://huggingface.co/open-noodle/pet-recognition-small)（open-noodle，Apache 2.0）轉成 Core ML。
+To recognize a dog, the app first uses Vision to find the dog and remove the background, then compares it using `PawLog/PetRecognition.mlpackage`.
+The model is [pet-recognition-small](https://huggingface.co/open-noodle/pet-recognition-small) (open-noodle, Apache 2.0) converted to Core ML.

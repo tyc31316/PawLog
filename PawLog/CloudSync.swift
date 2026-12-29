@@ -1,10 +1,10 @@
 import CloudKit
 import SwiftUI
 
-/// 用 iCloud 同步。資料放在其中一人的私人空間，另一人接受邀請後共用同一份。
+/// Syncs through iCloud. Data lives in one person's private database; the other joins it by accepting an invitation.
 @MainActor
 final class CloudSync: ObservableObject {
-    /// 免費的開發者帳號不能用 iCloud，所以先關閉。重新開啟的步驟在 README。
+    /// Free developer accounts can't use iCloud, so this is off for now. See the README for how to turn it back on.
     static let isAvailable = false
     static let shared = CloudSync(store: Store())
 
@@ -14,7 +14,7 @@ final class CloudSync: ObservableObject {
     @Published private(set) var problem: String?
     private var engine: CKSyncEngine?
 
-    /// 沒有 iCloud 權限的版本一建立容器就會當掉，所以用到時才建立。
+    /// Builds without the iCloud entitlement crash as soon as the container is created, so create it only when needed.
     var container: CKContainer { .default() }
     var isOn: Bool { store.cloud != nil }
     var isGuest: Bool { store.cloud?.zoneOwner != nil }
@@ -25,7 +25,7 @@ final class CloudSync: ObservableObject {
         store.onLocalChange = { [weak self] in self?.queueChanges() }
     }
 
-    /// app 啟動時呼叫；已經開啟同步就繼續。
+    /// Called at app launch; resumes syncing if it was already on.
     func resume() {
         guard Self.isAvailable, engine == nil, store.canSave, let cloud = store.cloud else { return }
         engine = CKSyncEngine(.init(database: database, stateSerialization: cloud.engine, delegate: self))
@@ -38,7 +38,7 @@ final class CloudSync: ObservableObject {
     func turnOn() async {
         await run {
             try await checkAccount()
-            // 換手機或重新安裝時，繼續用之前加入的共用資料。
+            // After switching phones or reinstalling, keep using the shared data joined earlier.
             let shared = try await container.sharedCloudDatabase.allRecordZones()
                 .first { $0.zoneID.zoneName == SyncState.zoneName }
             start(zoneOwner: shared?.zoneID.ownerName)
@@ -58,7 +58,7 @@ final class CloudSync: ObservableObject {
         }
     }
 
-    /// 停止同步，但這台手機的資料保留。
+    /// Stops syncing but keeps the data on this phone.
     func turnOff(because reason: String? = nil) {
         engine = nil
         store.stopCloud()
@@ -71,7 +71,7 @@ final class CloudSync: ObservableObject {
         await run { try await exchange() }
     }
 
-    /// 取得邀請用的共享設定，第一次會建立。
+    /// Returns the share used for invitations, creating it the first time.
     func share() async -> CKShare? {
         guard let zoneID = store.cloud?.zoneID else { return nil }
         var result: CKShare?
@@ -114,7 +114,7 @@ final class CloudSync: ObservableObject {
         guard try await container.accountStatus() == .available else { throw CKError(.notAuthenticated) }
     }
 
-    /// 重複加入同一筆沒有關係，引擎只會留一筆。
+    /// Adding the same change twice is fine; the engine keeps only one.
     private func queueChanges() {
         guard let engine, let cloud = store.cloud else { return }
         engine.state.add(pendingRecordZoneChanges: cloud.dirty.map { name, change in
@@ -136,7 +136,7 @@ final class CloudSync: ObservableObject {
 
 extension CloudSync: CKSyncEngineDelegate {
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
-        // 已經換成別份資料時，忽略舊引擎的事件。
+        // Ignore events from an old engine after switching to a different data set.
         guard syncEngine === engine else { return }
         switch event {
         case .stateUpdate(let update):
@@ -151,7 +151,7 @@ extension CloudSync: CKSyncEngineDelegate {
         case .fetchedRecordZoneChanges(let changes):
             store.receive(changes.modifications.map(\.record))
             store.receiveDeletions(changes.deletions.map(\.recordID.recordName))
-            // 另一人傳過更新後，這台的提醒也要跟著改。
+            // When the other person has sent an update, this phone's reminders must change too.
             await Reminders.reschedule(store.dogs)
         case .sentRecordZoneChanges(let sent):
             handle(sent)
@@ -167,7 +167,7 @@ extension CloudSync: CKSyncEngineDelegate {
         let pending = syncEngine.state.pendingRecordZoneChanges.filter(context.options.scope.contains)
         return await .init(pendingChanges: pending) { [store] id in
             if let record = await store.record(for: id.recordName) { return record }
-            // 資料已經不在了，不用再送。
+            // The data no longer exists, so there is nothing to send.
             syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
             await store.dropMissing(id.recordName)
             return nil
@@ -186,7 +186,7 @@ extension CloudSync: CKSyncEngineDelegate {
             case .serverRecordChanged:
                 if let server = failure.error.serverRecord { store.receive([server]) }
             case .unknownItem:
-                store.receiveDeletions([name]) // 另一人已經刪除。
+                store.receiveDeletions([name]) // The other person already deleted it.
             case .zoneNotFound where !isGuest:
                 guard let zoneID = store.cloud?.zoneID else { return }
                 store.changeCloudData { _, cloud in cloud.systemFields = [:] }
@@ -195,11 +195,11 @@ extension CloudSync: CKSyncEngineDelegate {
                 return zoneIsGone()
             default:
                 report(failure.error)
-                continue // 暫時性的錯誤由引擎重試，其他的等下次同步。
+                continue // The engine retries temporary errors; the rest wait for the next sync.
             }
             requeue(name)
         }
-        // 上傳途中又改過的項目。
+        // Items changed again while they were uploading.
         sent.savedRecords.forEach { requeue($0.recordID.recordName) }
     }
 
@@ -217,7 +217,7 @@ extension CloudSync: CKSyncEngineDelegate {
     }
 }
 
-/// SwiftUI 沒有接收 iCloud 邀請的方法，所以要經過 UIKit 的 delegate。
+/// SwiftUI has no way to receive iCloud invitations, so this goes through UIKit delegates.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {

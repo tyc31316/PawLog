@@ -16,7 +16,7 @@ struct PawLogApp: App {
                     await Reminders.reschedule(store.dogs)
                 }
                 .onChange(of: scenePhase, initial: true) {
-                    // 平常由 iCloud 推播通知變更；打開 app 時再確認一次。
+                    // iCloud push normally announces changes; check once more when the app opens.
                     if scenePhase == .active { Task { await sync.syncNow() } }
                 }
                 .alert("發生問題", isPresented: Binding(get: { store.errorMessage != nil },

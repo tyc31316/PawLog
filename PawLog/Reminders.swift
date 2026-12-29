@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-/// 排提醒需要的系統功能；檢查時可以換成假的。
+/// The system features needed to schedule reminders; checks can substitute a fake.
 protocol ReminderCenter {
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
     func removeAllPendingNotificationRequests()
@@ -11,11 +11,11 @@ protocol ReminderCenter {
 extension UNUserNotificationCenter: ReminderCenter {}
 
 enum Reminders {
-    /// 依目前資料重排所有提醒；已離開或超過寄養期間的不提醒。
+    /// Reschedules all reminders from the current data; dogs that have left or are past their stay get none.
     static func reschedule(_ dogs: [Dog], center: ReminderCenter = UNUserNotificationCenter.current()) async {
-        // 先清掉舊的，最後一隻狗被刪除時才不會留下提醒。
+        // Clear old reminders first, so none remain after the last dog is deleted.
         center.removeAllPendingNotificationRequests()
-        // 沒有狗就不用詢問通知權限。
+        // With no dogs, there is no need to ask for notification permission.
         guard !dogs.isEmpty else { return }
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         for dog in dogs {
