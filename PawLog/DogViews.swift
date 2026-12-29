@@ -1,0 +1,291 @@
+import PhotosUI
+import SwiftUI
+
+struct DogListView: View {
+    @EnvironmentObject private var store: Store
+    @State private var adding = false
+    @State private var syncing = false
+    @EnvironmentObject private var sync: CloudSync
+
+    var body: some View {
+        NavigationStack {
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let staying = store.dogs.filter { $0.isStaying(at: context.date) }
+                    .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
+                let others = store.dogs.filter { !$0.isStaying(at: context.date) }
+                List {
+                    if !staying.isEmpty {
+                        Section("照顧中") { ForEach(staying) { row($0, now: context.date) } }
+                    }
+                    if !others.isEmpty {
+                        Section("其他") { ForEach(others) { row($0, now: nil) } }
+                    }
+                }
+                .overlay {
+                    if store.dogs.isEmpty {
+                        ContentUnavailableView("還沒有狗狗", systemImage: "pawprint.fill",
+                                               description: Text("按右上角的＋新增，並加入 3 到 5 張參考照片。"))
+                    }
+                }
+            }
+            .navigationTitle("狗狗日誌")
+            .navigationDestination(for: UUID.self) { DogDetailView(dogID: $0) }
+            .refreshable { await sync.syncNow() }
+            .toolbar {
+                if CloudSync.isAvailable {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("同步", systemImage: sync.problem == nil ? "icloud" : "exclamationmark.icloud") { syncing = true }
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("新增狗狗", systemImage: "plus") { adding = true }
+                }
+            }
+            .sheet(isPresented: $adding) { DogEditView(dog: Dog()) }
+            .sheet(isPresented: $syncing) { SyncView() }
+        }
+    }
+
+    private func row(_ dog: Dog, now: Date?) -> some View {
+        NavigationLink(value: dog.id) {
+            HStack(spacing: 12) {
+                DogAvatar(dog: dog, size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(dog.name).font(.headline)
+                    if let now { UpdateStatus(dog: dog, now: now) }
+                    else { Text(dog.breed).font(.subheadline).foregroundStyle(.secondary) }
+                }
+            }
+        }
+    }
+}
+
+struct UpdateStatus: View {
+    let dog: Dog
+    let now: Date
+
+    var body: some View {
+        let overdue = dog.nextUpdateDue <= now
+        HStack(spacing: 6) {
+            Image(systemName: overdue ? "exclamationmark.circle.fill" : "clock").accessibilityHidden(true)
+            if let last = dog.lastUpdate, now.timeIntervalSince(last) < 60 {
+                Text("上次更新：剛剛")
+            } else if let last = dog.lastUpdate {
+                Text("上次更新：\(last, format: .relative(presentation: .numeric))")
+            } else {
+                Text("還沒更新過")
+            }
+        }
+            .font(.subheadline)
+            .foregroundStyle(overdue ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+    }
+}
+
+struct DogAvatar: View {
+    @EnvironmentObject private var store: Store
+    let dog: Dog
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let name = dog.referenceFiles.first { ReferenceImage(url: store.referenceURL(name)) }
+            else { Image(systemName: "pawprint.fill").foregroundStyle(.secondary) }
+        }
+        .frame(width: size, height: size)
+        .background(.quaternary)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+struct ReferenceImage: View {
+    @EnvironmentObject private var store: Store
+    let url: URL
+    @State private var image: CGImage?
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            }
+            .clipped()
+            .task(id: "\(url.path)#\(store.photoVersion)") { image = (try? Data(contentsOf: url)).flatMap { ImageTools.decode($0, maxSide: 300) } }
+    }
+}
+
+struct DogDetailView: View {
+    @EnvironmentObject private var store: Store
+    let dogID: UUID
+    @State private var editing = false
+    @State private var reviewing = false
+    @State private var writingNote = false
+    @State private var note = ""
+
+    var body: some View {
+        if let dog = store.dog(dogID) {
+            List {
+                Section {
+                    TimelineView(.periodic(from: .now, by: 60)) { UpdateStatus(dog: dog, now: $0.date) }
+                    Button { reviewing = true } label: {
+                        HStack {
+                            Image(systemName: "photo.on.rectangle.angled").accessibilityHidden(true)
+                            Text("準備更新")
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Section("快速紀錄") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+                        ForEach(CareKind.allCases) { kind in
+                            Button {
+                                if kind == .note { writingNote = true }
+                                else { store.add(CareEvent(dogID: dogID, kind: kind)) }
+                            } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: kind.symbol).font(.title3).frame(height: 24)
+                                    Text(kind.title).font(.caption)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 60)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+                if !dog.careNotes.isEmpty { Section("照顧須知") { Text(dog.careNotes) } }
+                let events = store.events(for: dogID)
+                if !events.isEmpty {
+                    Section("紀錄") {
+                        ForEach(events) { event in
+                            VStack(alignment: .leading) {
+                                HStack {
+                                    Label(event.kind.title, systemImage: event.kind.symbol)
+                                    Spacer()
+                                    Text(event.date, format: .dateTime.month().day().hour().minute())
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                if !event.note.isEmpty { Text(event.note).font(.subheadline) }
+                            }
+                            .swipeActions { Button("刪除", role: .destructive) { store.delete(event) } }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(dog.name)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button("編輯") { editing = true } } }
+            .sheet(isPresented: $editing) { DogEditView(dog: dog) }
+            .sheet(isPresented: $reviewing) { ReviewView(dog: dog) }
+            .alert("新增備註", isPresented: $writingNote) {
+                TextField("會原文放進更新草稿", text: $note)
+                Button("取消", role: .cancel) { note = "" }
+                Button("儲存") {
+                    if !note.isEmpty { store.add(CareEvent(dogID: dogID, kind: .note, note: note)) }
+                    note = ""
+                }
+            }
+        } else {
+            ContentUnavailableView("找不到這隻狗", systemImage: "pawprint")
+        }
+    }
+}
+
+struct DogEditView: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @State private var dog: Dog
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var added: [String] = []
+    @State private var importing = false
+    @State private var problem: String?
+    @State private var confirmingDelete = false
+
+    init(dog: Dog) { _dog = State(initialValue: dog) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("基本資料") {
+                    TextField("名字", text: $dog.name)
+                    TextField("品種", text: $dog.breed)
+                    DatePicker("開始", selection: $dog.stayStart, displayedComponents: .date)
+                    DatePicker("結束", selection: $dog.stayEnd, in: dog.stayStart..., displayedComponents: .date)
+                    Stepper("每 \(dog.updateIntervalHours) 小時更新", value: $dog.updateIntervalHours, in: 1...24)
+                }
+                Section {
+                    if !dog.referenceFiles.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack {
+                                ForEach(dog.referenceFiles, id: \.self) { name in
+                                    ReferenceImage(url: store.referenceURL(name))
+                                        .frame(width: 84, height: 84)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                        .overlay(alignment: .topTrailing) {
+                                            Button("移除參考照片", systemImage: "xmark.circle.fill") {
+                                                dog.referenceFiles.removeAll { $0 == name }
+                                            }
+                                            .labelStyle(.iconOnly).buttonStyle(.plain).padding(4)
+                                        }
+                                }
+                            }
+                        }
+                    }
+                    PhotosPicker("加入參考照片", selection: $picked, maxSelectionCount: 8, matching: .images)
+                        .disabled(importing)
+                    if let problem { Text(problem).foregroundStyle(.red) }
+                } header: { Text("參考照片") } footer: {
+                    Text("建議 3 到 5 張、只有這隻狗、包含正面和側面。")
+                }
+                Section("照顧須知") {
+                    TextField("餵食、用藥、習慣", text: $dog.careNotes, axis: .vertical).lineLimit(3...8)
+                }
+                if store.dog(dog.id) != nil {
+                    Button("刪除這隻狗和所有紀錄", role: .destructive) { confirmingDelete = true }
+                }
+            }
+            .navigationTitle(store.dog(dog.id) == nil ? "新增狗狗" : "編輯")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { added.forEach(store.removeReference); dismiss() }.disabled(importing)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        added.filter { !dog.referenceFiles.contains($0) }.forEach(store.removeReference)
+                        dog.stayEnd = max(dog.stayStart, dog.stayEnd)
+                        store.save(dog)
+                        dismiss()
+                    }
+                    .disabled(importing || dog.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .interactiveDismissDisabled()
+            .onChange(of: picked) { _, items in
+                if !items.isEmpty { Task { await importReferences(items) } }
+            }
+            .confirmationDialog("刪除後無法復原", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("刪除", role: .destructive) {
+                    added.forEach(store.removeReference)
+                    store.delete(dog)
+                    dismiss()
+                }
+            }
+        }
+    }
+
+    private func importReferences(_ items: [PhotosPickerItem]) async {
+        importing = true
+        problem = nil
+        var failed = 0
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = ImageTools.decode(data), let jpeg = ImageTools.jpeg(image),
+               let name = try? store.writeReference(jpeg) {
+                added.append(name)
+                dog.referenceFiles.append(name)
+            } else { failed += 1 }
+        }
+        if failed > 0 { problem = "有 \(failed) 張照片無法加入。" }
+        picked = []
+        importing = false
+    }
+}
