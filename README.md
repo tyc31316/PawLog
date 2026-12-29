@@ -30,6 +30,8 @@ Builds installed from Xcode use the development environment and TestFlight uses 
 - Dog details, reference photos, care events and the last update time are synced. Photos in the library and photo assignments stay on each phone.
 - If both sides edited the same item, the later edit wins; deletion always takes priority.
 
+When you mark an update as sent, the selected photos are added to the 「待刪除」 (To delete) album. The app only adds to this album; it never removes photos from it or deletes them from the library.
+
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.
 

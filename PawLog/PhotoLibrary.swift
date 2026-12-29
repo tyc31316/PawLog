@@ -4,6 +4,7 @@ import Photos
 
 enum PhotoLibrary {
     static let albumName = "狗狗更新"
+    static let sentAlbumName = "待刪除"
     static let scanLimit = 80
 
     static func requestAccess() async -> PHAuthorizationStatus {
@@ -34,9 +35,7 @@ enum PhotoLibrary {
 
     /// Replaces the album's contents with the photos chosen this time (changes only the album; never deletes photos).
     static func fillAlbum(with ids: [String]) async throws {
-        let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "title = %@", albumName)
-        let album = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
+        let album = album(named: albumName)
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
         try await PHPhotoLibrary.shared().performChanges {
             if let album {
@@ -47,5 +46,29 @@ enum PhotoLibrary {
                 PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName).addAssets(assets)
             }
         }
+    }
+
+    /// Adds sent photos to the to-delete album. Only ever adds: photos already there stay, and nothing is deleted.
+    static func addToSentAlbum(_ ids: [String]) async throws {
+        let album = album(named: sentAlbumName)
+        var existing: Set<String> = []
+        if let album {
+            PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in existing.insert(asset.localIdentifier) }
+        }
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids.filter { !existing.contains($0) }, options: nil)
+        guard assets.count > 0 else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            if let album {
+                PHAssetCollectionChangeRequest(for: album)?.addAssets(assets)
+            } else {
+                PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: sentAlbumName).addAssets(assets)
+            }
+        }
+    }
+
+    private static func album(named name: String) -> PHAssetCollection? {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "title = %@", name)
+        return PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options).firstObject
     }
 }

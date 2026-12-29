@@ -181,11 +181,9 @@ struct ReviewView: View {
             Text("2. 打開 Rover 貼上並選照片").frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered).disabled(!prepared)
-        Button {
-            store.finishUpdate(dogID: dog.id, assignments: model.assignments(for: dog.id), at: startedAt)
-            dismiss()
-        } label: { Text("3. 已經傳給主人了").frame(maxWidth: .infinity) }
-            .buttonStyle(.borderedProminent)
+        Button { Task { await finish() } } label: { Text("3. 已經傳給主人了").frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent).disabled(working)
+        Text("按下後，選取的照片會加進「\(PhotoLibrary.sentAlbumName)」相簿，不會自動刪除。").font(.footnote).foregroundStyle(.secondary)
     }
 
     private func grid(_ photos: [ReviewPhoto]) -> some View {
@@ -240,6 +238,19 @@ struct ReviewView: View {
             openURL(URL(string: "itms-apps://apps.apple.com/app/id547320928")!) { openedStore in
                 if !openedStore { status = "無法自動打開 Rover，請從主畫面打開。文字已經複製好了。" }
             }
+        }
+    }
+
+    /// Records the update first, so it is kept even if the album fails; in that case stay here so the button can be tapped again.
+    private func finish() async {
+        working = true
+        defer { working = false }
+        store.finishUpdate(dogID: dog.id, assignments: model.assignments(for: dog.id), at: startedAt)
+        do {
+            try await PhotoLibrary.addToSentAlbum(Array(model.selected))
+            dismiss()
+        } catch {
+            status = "更新已記錄，但照片沒能放進「\(PhotoLibrary.sentAlbumName)」相簿：\(error.localizedDescription)"
         }
     }
 
