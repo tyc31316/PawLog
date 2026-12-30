@@ -121,16 +121,18 @@ struct ReviewView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = ReviewModel()
     @AppStorage("draftLanguage") private var language = DraftLanguage.english
-    /// Off: sent photos go to the to-delete album. On: they are deleted right away.
-    @AppStorage("deleteAfterSending") private var deleteAfterSending = false
     @State private var draft = ""
     @State private var status: String?
-    @State private var prepared = false
+    /// Why the photos could not be put in the album; shown as an alert.
+    @State private var albumError: String?
     @State private var working = false
     /// When preparation of this update began; photos taken later are left for the next one.
     @State private var startedAt = Date.now
+    @State private var leftApp = false
+    @State private var askingIfSent = false
     let dog: Dog
 
     var body: some View {
@@ -149,6 +151,26 @@ struct ReviewView: View {
             .navigationTitle("更新 \(dog.name)")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
+        .alert("照片和影片沒能放進相簿", isPresented: Binding(get: { albumError != nil }, set: { if !$0 { albumError = nil } })) {
+            Button("仍要打開 Rover", action: handOff)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("文字已經複製好了。\(albumError ?? "")")
+        }
+        .sentAlert(isPresented: $askingIfSent, dogName: dog.name) {
+            store.confirmPending()
+            dismiss()
+        } notYet: {}
+        .onChange(of: scenePhase) {
+            // Only .background means the app was left; .inactive also happens for Control Center or a system prompt.
+            if scenePhase == .background { leftApp = true }
+            else if scenePhase == .active, leftApp {
+                leftApp = false
+                askingIfSent = store.pending != nil
+            }
+        }
+        // Closing this screen without confirming gives up this update, so it is not asked about again.
+        .onDisappear { store.discardPending() }
         .task {
             startedAt = .now
             writeDraft()
@@ -192,20 +214,11 @@ struct ReviewView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button { Task { await prepare() } } label: {
-            Text("1. 複製文字並放進相簿").frame(maxWidth: .infinity)
+        Button { Task { await send() } } label: {
+            Text("複製文字、存相片並打開 Rover").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered).disabled(working)
-        Button(action: openRover) {
-            Text("2. 打開 Rover 貼上並選照片和影片").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.bordered).disabled(!prepared)
-        Toggle("傳送後直接刪除選取的照片和影片", isOn: $deleteAfterSending).disabled(working)
-        Button { Task { await finish() } } label: { Text("3. 已經傳給主人了").frame(maxWidth: .infinity) }
-            .buttonStyle(.borderedProminent).disabled(working)
-        Text(deleteAfterSending
-             ? "按下後，iOS 會先請你確認，再刪除選取的 \(model.selected.count) 個照片和影片。使用 iCloud 照片時，其他裝置上的也會一起刪除。"
-             : "按下後，選取的照片和影片會加進「\(PhotoLibrary.sentAlbumName)」相簿，不會自動刪除。")
+        .buttonStyle(.borderedProminent).disabled(working)
+        Text("選取的照片和影片會放進「\(PhotoLibrary.albumName)」相簿，取代上一次的內容。")
             .font(.footnote).foregroundStyle(.secondary)
     }
 
@@ -276,42 +289,42 @@ struct ReviewView: View {
         }
     }
 
-    /// Records the update first, so it is kept even if handling the photos fails or is declined; in that case stay here so the button can be tapped again.
-    private func finish() async {
+    /// Copies the text, fills the album, then opens Rover. If the album fails, asks before leaving the app.
+    /// The update is recorded as sent only after you confirm it when you come back.
+    private func send() async {
         working = true
         defer { working = false }
-        store.finishUpdate(dogID: dog.id, assignments: model.assignments(for: dog.id), at: startedAt)
-        let ids = Array(model.selected)
-        if deleteAfterSending {
-            do {
-                if try await PhotoLibrary.delete(ids) { dismiss() }
-                else { status = "更新已記錄，照片和影片沒有刪除。可以再按一次，或關掉直接刪除，改放進「\(PhotoLibrary.sentAlbumName)」相簿。" }
-            } catch {
-                status = "更新已記錄，但照片和影片沒能刪除：\(error.localizedDescription)"
-            }
-            return
-        }
-        do {
-            try await PhotoLibrary.addToSentAlbum(ids)
-            dismiss()
-        } catch {
-            status = "更新已記錄，但照片和影片沒能放進「\(PhotoLibrary.sentAlbumName)」相簿：\(error.localizedDescription)"
-        }
-    }
-
-    private func prepare() async {
-        working = true
-        defer { working = false }
+        status = nil
         #if canImport(UIKit)
         UIPasteboard.general.string = draft
         #endif
-        prepared = true
-        guard !model.selected.isEmpty else { status = "文字已複製，這次沒有選照片或影片。"; return }
+        let ids = Array(model.selected)
         do {
-            try await PhotoLibrary.fillAlbum(with: Array(model.selected))
-            status = "文字已複製，\(model.selected.count) 個照片和影片已放進「\(PhotoLibrary.albumName)」相簿。"
+            // Also with nothing selected, so the album never shows photos from an earlier update.
+            try await PhotoLibrary.fillAlbum(with: ids)
         } catch {
-            status = "文字已複製，但照片和影片沒能放進相簿：\(error.localizedDescription)"
+            albumError = error.localizedDescription
+            return
+        }
+        status = ids.isEmpty ? "文字已複製，這次沒有選照片或影片。"
+            : "文字已複製，\(ids.count) 個照片和影片已放進「\(PhotoLibrary.albumName)」相簿。"
+        handOff()
+    }
+
+    private func handOff() {
+        store.setPending(.init(dogID: dog.id, assignments: model.assignments(for: dog.id), date: startedAt))
+        openRover()
+    }
+}
+
+extension View {
+    /// Asks whether the update prepared for Rover was sent.
+    func sentAlert(isPresented: Binding<Bool>, dogName: String, sent: @escaping () -> Void, notYet: @escaping () -> Void) -> some View {
+        alert("\(dogName) 的更新傳了嗎？", isPresented: isPresented) {
+            Button("傳了", action: sent).keyboardShortcut(.defaultAction)
+            Button("還沒", role: .cancel, action: notYet)
+        } message: {
+            Text("按「傳了」會記錄這次更新，並重新計算提醒時間。")
         }
     }
 }

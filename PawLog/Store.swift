@@ -2,17 +2,28 @@ import Foundation
 
 @MainActor
 final class Store: ObservableObject {
+    /// An update handed to Rover that you haven't confirmed as sent yet. Stays on this phone.
+    struct PendingUpdate: Codable, Equatable {
+        var dogID: UUID
+        var assignments: [String: Set<UUID>]
+        /// When preparation of the update began.
+        var date: Date
+    }
+
     struct Snapshot: Codable {
         var dogs: [Dog] = []
         var events: [CareEvent] = []
         /// Photo assignments you confirmed: photo ID → dog IDs.
         var confirmed: [String: Set<UUID>] = [:]
+        /// Saved so the question survives if iOS closes the app while Rover is open.
+        var pending: PendingUpdate?
         /// nil when iCloud sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
 
         mutating func forget(_ dogID: UUID) {
             dogs.removeAll { $0.id == dogID }
             events.removeAll { $0.dogID == dogID }
+            if pending?.dogID == dogID { pending = nil }
             confirmed = confirmed.mapValues { $0.subtracting([dogID]) }.filter { !$0.value.isEmpty }
         }
     }
@@ -31,6 +42,7 @@ final class Store: ObservableObject {
 
     var dogs: [Dog] { data.dogs }
     var confirmed: [String: Set<UUID>] { data.confirmed }
+    var pending: PendingUpdate? { data.pending }
     var cloud: SyncState? { data.cloud }
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("PawLog")) {
@@ -103,10 +115,29 @@ final class Store: ObservableObject {
     /// date is when preparation of the update began, not when it was marked done, so later photos and events are kept for next time.
     func finishUpdate(dogID: UUID, assignments: [String: Set<UUID>], at date: Date) {
         data.confirmed.merge(assignments) { _, new in new }
-        if let i = data.dogs.firstIndex(where: { $0.id == dogID }) {
+        // The other phone may have sent a newer update before this one was confirmed; never move the time back.
+        if let i = data.dogs.firstIndex(where: { $0.id == dogID }), date > data.dogs[i].lastUpdate ?? .distantPast {
             data.dogs[i].lastUpdate = date
             mark(.update(dogID), modified: date)
         }
+        persist()
+    }
+
+    /// Remembers an update that is about to be sent in Rover, until it is confirmed or discarded.
+    func setPending(_ update: PendingUpdate) {
+        data.pending = update
+        persist()
+    }
+
+    func confirmPending() {
+        guard let update = data.pending else { return }
+        data.pending = nil
+        finishUpdate(dogID: update.dogID, assignments: update.assignments, at: update.date)
+    }
+
+    func discardPending() {
+        guard data.pending != nil else { return }
+        data.pending = nil
         persist()
     }
 

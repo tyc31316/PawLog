@@ -5,7 +5,6 @@ import Photos
 
 enum PhotoLibrary {
     static let albumName = "狗狗更新"
-    static let sentAlbumName = "待刪除"
     static let scanLimit = 80
     /// Videos take much longer to check than photos, so they have their own, smaller limit.
     static let videoScanLimit = 20
@@ -73,37 +72,6 @@ enum PhotoLibrary {
             } else {
                 PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName).addAssets(assets)
             }
-        }
-    }
-
-    /// Adds sent photos to the to-delete album. Only ever adds: photos already there stay, and nothing is deleted.
-    static func addToSentAlbum(_ ids: [String]) async throws {
-        let album = album(named: sentAlbumName)
-        var existing: Set<String> = []
-        if let album {
-            PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in existing.insert(asset.localIdentifier) }
-        }
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids.filter { !existing.contains($0) }, options: nil)
-        guard assets.count > 0 else { return }
-        try await PHPhotoLibrary.shared().performChanges {
-            if let album {
-                PHAssetCollectionChangeRequest(for: album)?.addAssets(assets)
-            } else {
-                PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: sentAlbumName).addAssets(assets)
-            }
-        }
-    }
-
-    /// Deletes photos from the library. iOS always asks the user first; returns false if they decline.
-    /// Deleted photos stay in Recently Deleted for a while, where they can be recovered.
-    static func delete(_ ids: [String]) async throws -> Bool {
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-        guard assets.count > 0 else { return true }
-        do {
-            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(assets) }
-            return true
-        } catch let error as PHPhotosError where error.code == .userCancelled {
-            return false
         }
     }
 

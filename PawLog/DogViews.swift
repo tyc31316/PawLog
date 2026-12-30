@@ -6,6 +6,7 @@ struct DogListView: View {
     @State private var adding = false
     @State private var importing = false
     @State private var syncing = false
+    @State private var askingIfSent = false
     @EnvironmentObject private var sync: CloudSync
 
     var body: some View {
@@ -54,6 +55,11 @@ struct DogListView: View {
             .sheet(isPresented: $importing) { CalendarImportView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
+        // The update screen asks when you come back from Rover. An update still pending at launch means iOS closed the app meanwhile.
+        .onAppear { askingIfSent = store.pending != nil }
+        .sentAlert(isPresented: $askingIfSent, dogName: store.pending.flatMap { store.dog($0.dogID)?.name } ?? "") {
+            store.confirmPending()
+        } notYet: { store.discardPending() }
     }
 
     private func row(_ dog: Dog, now: Date?, upcoming: Bool = false) -> some View {
