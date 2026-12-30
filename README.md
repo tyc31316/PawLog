@@ -38,6 +38,8 @@ On the update screen, one button copies the text, puts the selected photos and v
 
 When you come back to the app, it asks whether the update was sent. 「傳了」 (Sent) records the update and restarts the reminder timer. 「還沒」 (Not yet) keeps the update screen open, and the app asks again the next time you return. Closing the update screen without confirming records nothing. If iOS closed the app while you were in Rover, it asks once at the next launch.
 
+To record an update without the update screen, tap 「標記已更新」 (Mark as updated) on the dog's page, or swipe right on a dog under 「照顧中」 (Staying) on the home screen. It uses the current time, so earlier photos and events are left out of the next update. For 5 minutes, 「復原標記」 (Undo mark) takes its place and restores the previous update time; closing the app ends this early.
+
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.
 

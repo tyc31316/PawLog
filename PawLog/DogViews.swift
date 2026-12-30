@@ -19,7 +19,18 @@ struct DogListView: View {
                 let ended = store.dogs.filter { !$0.isStaying(at: context.date) && !$0.isUpcoming(at: context.date) }
                 List {
                     if !staying.isEmpty {
-                        Section("照顧中") { ForEach(staying) { row($0, now: context.date) } }
+                        Section("照顧中") {
+                            ForEach(staying) { dog in
+                                row(dog, now: context.date)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                        if store.canUndoMark(dog.id, now: max(context.date, .now)) {
+                                            Button("復原標記", systemImage: "arrow.uturn.backward") { store.undoMark(dog.id) }.tint(.orange)
+                                        } else {
+                                            Button("標記已更新", systemImage: "checkmark") { store.markUpdated(dog.id) }.tint(.green)
+                                        }
+                                    }
+                            }
+                        }
                     }
                     if !upcoming.isEmpty {
                         Section("即將到來") { ForEach(upcoming) { row($0, now: nil, upcoming: true) } }
@@ -155,6 +166,18 @@ struct DogDetailView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        // For a few minutes after marking, the same button takes it back.
+                        let canUndo = store.canUndoMark(dogID, now: max(context.date, .now))
+                        Button { canUndo ? store.undoMark(dogID) : store.markUpdated(dogID) } label: {
+                            HStack {
+                                Image(systemName: canUndo ? "arrow.uturn.backward" : "checkmark").accessibilityHidden(true)
+                                Text(canUndo ? "復原標記" : "標記已更新")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
                 Section("快速紀錄") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {

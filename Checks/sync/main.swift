@@ -78,6 +78,15 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
     var edited = stale; edited.careNotes = "two meals a day"; b.store.save(edited); b.sync(); a.sync()
     check(a.store.dog(momo.id)?.careNotes == "two meals a day" && a.store.dog(momo.id)?.lastUpdate == t2 && b.store.dog(momo.id)?.lastUpdate == t2, "editing does not overwrite the update time")
 
+    a.store.markUpdated(momo.id); a.sync(); b.sync()
+    let marked = b.store.dog(momo.id)?.lastUpdate
+    a.store.undoMark(momo.id); a.sync(); b.sync()
+    check(marked != nil && marked != t2 && b.store.dog(momo.id)?.lastUpdate == t2, "undoing a mark syncs")
+    a.store.markUpdated(kuro.id); a.sync(); b.sync()
+    let first = b.store.dog(kuro.id)?.lastUpdate
+    a.store.undoMark(kuro.id); a.sync(); b.sync()
+    check(first != nil && b.store.dog(kuro.id)?.lastUpdate == nil && b.store.dog(kuro.id) != nil, "undoing the first mark clears the time on the other phone")
+
     // Both sides edit offline: the later edit wins, whoever uploads first.
     edited.careNotes = "earlier edit"; a.store.save(edited)
     Thread.sleep(forTimeInterval: 0.01)

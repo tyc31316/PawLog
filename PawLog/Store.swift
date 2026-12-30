@@ -32,6 +32,10 @@ final class Store: ObservableObject {
     @Published var errorMessage: String?
     /// Incremented when a new reference photo arrives, so views reload the image.
     @Published var photoVersion = 0
+    private struct Mark { var date: Date, previous: Date? }
+    /// The latest markUpdated of each dog, for undo; forgotten when the app closes.
+    @Published private var marks: [UUID: Mark] = [:]
+    static let undoWindow: TimeInterval = 5 * 60
     /// Called when there are local changes to upload.
     var onLocalChange: () -> Void = {}
     private var needsUpload = false
@@ -120,6 +124,27 @@ final class Store: ObservableObject {
             data.dogs[i].lastUpdate = date
             mark(.update(dogID), modified: date)
         }
+        persist()
+    }
+
+    /// Records an update sent without the update screen, as of now.
+    func markUpdated(_ dogID: UUID) {
+        let previous = dog(dogID)?.lastUpdate, now = Date.now
+        finishUpdate(dogID: dogID, assignments: [:], at: now)
+        marks[dogID] = Mark(date: now, previous: previous)
+    }
+
+    /// Whether the last update came from markUpdated moments ago and nothing has replaced it since.
+    func canUndoMark(_ dogID: UUID, now: Date = .now) -> Bool {
+        guard let mark = marks[dogID] else { return false }
+        return dog(dogID)?.lastUpdate == mark.date && now.timeIntervalSince(mark.date) < Self.undoWindow
+    }
+
+    func undoMark(_ dogID: UUID) {
+        guard canUndoMark(dogID), let mark = marks[dogID], let i = data.dogs.firstIndex(where: { $0.id == dogID }) else { return }
+        marks[dogID] = nil
+        data.dogs[i].lastUpdate = mark.previous
+        self.mark(.update(dogID))
         persist()
     }
 
