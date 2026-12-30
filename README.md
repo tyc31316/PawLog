@@ -22,7 +22,7 @@ First-time setup:
 
 1. In Xcode's Signing & Capabilities, choose the paid Team and confirm that the iCloud container `iCloud.<Bundle Identifier>` is checked and not shown in red.
 2. Install the app on your own iPhone from Xcode, then tap the cloud at the top left to turn on sync.
-3. Add a dog with a reference photo, log one event, tap 「已經傳給主人了」 (Already sent to the owner) once, then tap 「邀請另一半」 (Invite your partner) to send an invitation. This creates every record type in the development environment.
+3. Add a dog with a reference photo, log one event, prepare an update and answer 「傳了」 (Sent) when you return to the app, then tap 「邀請另一半」 (Invite your partner) to send an invitation. This creates every record type in the development environment.
 4. In the [CloudKit Console](https://icloud.developer.apple.com), select this container and click Deploy Schema Changes to deploy to Production. **Without this step, TestFlight and App Store builds can't sync.** Repeat it whenever you add a record type or field.
 
 Builds installed from Xcode use the development environment and TestFlight uses production; data is not shared between them. Both people must use the same kind of build, and after moving to TestFlight you need to turn on sync and send the invitation again.
@@ -32,9 +32,13 @@ Builds installed from Xcode use the development environment and TestFlight uses 
 
 Tap the calendar button to add dogs from Apple Calendar: choose events from the next 180 days, edit the names, and add photos later. The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
 
-When you mark an update as sent, the selected photos are added to the 「待刪除」 (To delete) album. The app only adds to this album; it never removes photos from it.
+Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used.
 
-Turn on 「傳送後直接刪除選取的照片」 (Delete selected photos after sending) to delete them from the library instead. It is off by default and remembers your choice. iOS asks for confirmation every time, and deleted photos can be recovered from Recently Deleted for a limited time.
+On the update screen, one button copies the text, puts the selected photos and videos in the 「狗狗更新」 (Dog updates) album, and opens Rover. The album's previous contents are replaced; nothing is deleted from the library. If the album can't be filled, the app asks before opening Rover.
+
+When you come back to the app, it asks whether the update was sent. 「傳了」 (Sent) records the update and restarts the reminder timer. 「還沒」 (Not yet) keeps the update screen open, and the app asks again the next time you return. Closing the update screen without confirming records nothing. If iOS closed the app while you were in Rover, it asks once at the next launch.
+
+To record an update without the update screen, tap 「標記已更新」 (Mark as updated) on the dog's page, or swipe right on a dog under 「照顧中」 (Staying) on the home screen. It uses the current time, so earlier photos and events are left out of the next update. For 5 minutes, 「復原標記」 (Undo mark) takes its place and restores the previous update time; closing the app ends this early.
 
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.

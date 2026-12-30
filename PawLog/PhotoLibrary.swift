@@ -1,11 +1,13 @@
+import AVFoundation
 import CoreGraphics
 import Foundation
 import Photos
 
 enum PhotoLibrary {
     static let albumName = "狗狗更新"
-    static let sentAlbumName = "待刪除"
     static let scanLimit = 80
+    /// Videos take much longer to check than photos, so they have their own, smaller limit.
+    static let videoScanLimit = 20
 
     static func requestAccess() async -> PHAuthorizationStatus {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -20,6 +22,31 @@ enum PhotoLibrary {
         let result = PHAsset.fetchAssets(with: .image, options: options)
         return (0..<result.count).map { result.object(at: $0) }
             .filter { !$0.mediaSubtypes.contains(.photoScreenshot) }
+    }
+
+    /// Newest first; at most videoScanLimit videos at a time, without screen recordings.
+    static func videos(since date: Date) -> [PHAsset] {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "creationDate > %@", date as NSDate)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = videoScanLimit
+        let result = PHAsset.fetchAssets(with: .video, options: options)
+        return (0..<result.count).map { result.object(at: $0) }
+            .filter { !$0.mediaSubtypes.contains(.videoScreenRecording) }
+    }
+
+    /// Still frames sampled from a video; empty if it can't be read. Videos only in iCloud are fetched in a smaller version.
+    static func frames(for asset: PHAsset) async -> [CGImage] {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .mediumQualityFormat
+        let video: AVAsset? = await withCheckedContinuation { continuation in
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
+                continuation.resume(returning: video)
+            }
+        }
+        guard let video else { return [] }
+        return await VideoTools.frames(of: video)
     }
 
     static func image(for asset: PHAsset) async -> CGImage? {
@@ -45,37 +72,6 @@ enum PhotoLibrary {
             } else {
                 PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName).addAssets(assets)
             }
-        }
-    }
-
-    /// Adds sent photos to the to-delete album. Only ever adds: photos already there stay, and nothing is deleted.
-    static func addToSentAlbum(_ ids: [String]) async throws {
-        let album = album(named: sentAlbumName)
-        var existing: Set<String> = []
-        if let album {
-            PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in existing.insert(asset.localIdentifier) }
-        }
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids.filter { !existing.contains($0) }, options: nil)
-        guard assets.count > 0 else { return }
-        try await PHPhotoLibrary.shared().performChanges {
-            if let album {
-                PHAssetCollectionChangeRequest(for: album)?.addAssets(assets)
-            } else {
-                PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: sentAlbumName).addAssets(assets)
-            }
-        }
-    }
-
-    /// Deletes photos from the library. iOS always asks the user first; returns false if they decline.
-    /// Deleted photos stay in Recently Deleted for a while, where they can be recovered.
-    static func delete(_ ids: [String]) async throws -> Bool {
-        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-        guard assets.count > 0 else { return true }
-        do {
-            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(assets) }
-            return true
-        } catch let error as PHPhotosError where error.code == .userCancelled {
-            return false
         }
     }
 

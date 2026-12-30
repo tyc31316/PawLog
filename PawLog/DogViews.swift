@@ -6,6 +6,7 @@ struct DogListView: View {
     @State private var adding = false
     @State private var importing = false
     @State private var syncing = false
+    @State private var askingIfSent = false
     @EnvironmentObject private var sync: CloudSync
 
     var body: some View {
@@ -18,7 +19,18 @@ struct DogListView: View {
                 let ended = store.dogs.filter { !$0.isStaying(at: context.date) && !$0.isUpcoming(at: context.date) }
                 List {
                     if !staying.isEmpty {
-                        Section("照顧中") { ForEach(staying) { row($0, now: context.date) } }
+                        Section("照顧中") {
+                            ForEach(staying) { dog in
+                                row(dog, now: context.date)
+                                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                        if store.canUndoMark(dog.id, now: max(context.date, .now)) {
+                                            Button("復原標記", systemImage: "arrow.uturn.backward") { store.undoMark(dog.id) }.tint(.orange)
+                                        } else {
+                                            Button("標記已更新", systemImage: "checkmark") { store.markUpdated(dog.id) }.tint(.green)
+                                        }
+                                    }
+                            }
+                        }
                     }
                     if !upcoming.isEmpty {
                         Section("即將到來") { ForEach(upcoming) { row($0, now: nil, upcoming: true) } }
@@ -54,6 +66,11 @@ struct DogListView: View {
             .sheet(isPresented: $importing) { CalendarImportView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
+        // The update screen asks when you come back from Rover. An update still pending at launch means iOS closed the app meanwhile.
+        .onAppear { askingIfSent = store.pending != nil }
+        .sentAlert(isPresented: $askingIfSent, dogName: store.pending.flatMap { store.dog($0.dogID)?.name } ?? "") {
+            store.confirmPending()
+        } notYet: { store.discardPending() }
     }
 
     private func row(_ dog: Dog, now: Date?, upcoming: Bool = false) -> some View {
@@ -149,6 +166,18 @@ struct DogDetailView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        // For a few minutes after marking, the same button takes it back.
+                        let canUndo = store.canUndoMark(dogID, now: max(context.date, .now))
+                        Button { canUndo ? store.undoMark(dogID) : store.markUpdated(dogID) } label: {
+                            HStack {
+                                Image(systemName: canUndo ? "arrow.uturn.backward" : "checkmark").accessibilityHidden(true)
+                                Text(canUndo ? "復原標記" : "標記已更新")
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
                 Section("快速紀錄") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {

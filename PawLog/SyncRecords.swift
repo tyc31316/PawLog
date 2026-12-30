@@ -80,8 +80,9 @@ extension Store {
             guard let event = event(id) else { return nil }
             record["body"] = try? encoder.encode(event)
         case .update(let id):
-            guard let date = dog(id)?.lastUpdate else { return nil }
-            record["date"] = date
+            // No date means the dog's first update was undone.
+            guard let dog = dog(id) else { return nil }
+            record["date"] = dog.lastUpdate
         case .photo(let file):
             let url = referenceURL(file)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -127,7 +128,7 @@ extension Store {
             data.events.removeAll { $0.id == id }
             data.events.append(event)
         case .update(let id):
-            guard let date = record["date"] as? Date else { return }
+            let date = record["date"] as? Date
             if let i = data.dogs.firstIndex(where: { $0.id == id }) { data.dogs[i].lastUpdate = date }
             else { cloud.waitingUpdates[id] = date }
         case .photo(let file):

@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import CoreML
 import Foundation
@@ -42,6 +43,21 @@ enum MatchRules {
             && sorted[1].value - best.value >= minimumGap)
     }
 
+    /// Merges the suggestions from the frames of one video; pass only frames that contain a dog.
+    /// A dog counts if it is clear in any frame or appears in at least half of them. If none does, the most frequent one is kept.
+    /// It is a clear match only if at least half of the frames suggesting it are clear, so one lucky frame is not enough.
+    static func combine(_ frames: [[Suggestion]]) -> [Suggestion] {
+        var seen: [UUID: Int] = [:], clear: [UUID: Int] = [:]
+        for suggestion in frames.joined() {
+            seen[suggestion.dogID, default: 0] += 1
+            if suggestion.isClear { clear[suggestion.dogID, default: 0] += 1 }
+        }
+        let ordered = seen.sorted { ($0.value, $0.key.uuidString) > ($1.value, $1.key.uuidString) }
+        var kept = ordered.filter { clear[$0.key] != nil || $0.value * 2 >= frames.count }
+        if kept.isEmpty { kept = Array(ordered.prefix(1)) }
+        return kept.map { Suggestion(dogID: $0.key, isClear: clear[$0.key, default: 0] * 2 >= $0.value) }
+    }
+
     /// Prefers clear matches, then quality; keeps only one photo from a burst or a set of near duplicates.
     static func pick(_ photos: [RankedPhoto], limit: Int = 5,
                      isDuplicate: (String, String) -> Bool = { _, _ in false }) -> [String] {
@@ -84,6 +100,26 @@ actor PhotoMatcher {
     }
 
     func analyze(_ image: CGImage, candidates: Set<UUID>) throws -> PhotoAnalysis {
+        var result = try findDogs(image, candidates: candidates)
+        if result.dogCount > 0 && Self.canCompare { result.wholePrint = try Self.featurePrint(image) }
+        return result
+    }
+
+    /// Checks each frame and merges the results. The cover is the best-looking frame with a dog in it.
+    func analyze(video frames: [CGImage], candidates: Set<UUID>) throws -> (result: PhotoAnalysis, cover: CGImage?) {
+        var found: [(result: PhotoAnalysis, image: CGImage)] = []
+        for frame in frames {
+            try Task.checkCancellation()
+            let result = try findDogs(frame, candidates: candidates)
+            if result.dogCount > 0 { found.append((result, frame)) }
+        }
+        guard let best = found.max(by: { $0.result.quality < $1.result.quality }) else { return (PhotoAnalysis(), frames.first) }
+        return (PhotoAnalysis(dogCount: found.map(\.result.dogCount).max() ?? 0,
+                              suggestions: MatchRules.combine(found.map(\.result.suggestions)),
+                              quality: best.result.quality), best.image)
+    }
+
+    private func findDogs(_ image: CGImage, candidates: Set<UUID>) throws -> PhotoAnalysis {
         let crops = try Self.dogCrops(image)
         guard !crops.isEmpty else { return PhotoAnalysis() }
         var result = PhotoAnalysis(dogCount: crops.count)
@@ -103,7 +139,6 @@ actor PhotoMatcher {
                 result.suggestions.append(match)
             }
         }
-        result.wholePrint = try Self.featurePrint(image)
         return result
     }
 
@@ -146,6 +181,34 @@ actor PhotoMatcher {
         }
         #endif
         try VNImageRequestHandler(cgImage: image).perform([request])
+    }
+}
+
+enum VideoTools {
+    static let frameCount = 6
+
+    /// The middle of each of `count` equal parts, which avoids the often shaky start and end.
+    static func sampleTimes(duration: Double, count: Int = frameCount) -> [Double] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        return (0..<count).map { duration * (Double($0) + 0.5) / Double(count) }
+    }
+
+    /// Upright frames with the long side at most maxSide; frames that can't be decoded are skipped.
+    static func frames(of video: AVAsset, maxSide: Int = 1024) async -> [CGImage] {
+        guard let duration = try? await video.load(.duration) else { return [] }
+        let generator = AVAssetImageGenerator(asset: video)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxSide, height: maxSide)
+        // By default it returns the nearest keyframe however far away, so several times could give the same frame.
+        let tolerance = CMTime(seconds: min(0.5, duration.seconds / Double(frameCount * 2)), preferredTimescale: 600)
+        generator.requestedTimeToleranceBefore = tolerance
+        generator.requestedTimeToleranceAfter = tolerance
+        let times = sampleTimes(duration: duration.seconds).map { CMTime(seconds: $0, preferredTimescale: 600) }
+        var frames: [CGImage] = []
+        for await result in generator.images(for: times) {
+            if let image = try? result.image { frames.append(image) }
+        }
+        return frames
     }
 }
 

@@ -214,7 +214,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "狗狗日誌";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "用來讀取寄養行程，把你選的行程加成狗狗。不會修改行事曆。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片，並把你選好的照片放進更新相簿。辨識都在手機上進行。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片和影片，並把你選好的放進更新相簿。辨識都在手機上進行。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -240,7 +240,7 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "狗狗日誌";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "用來讀取寄養行程，把你選的行程加成狗狗。不會修改行事曆。";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片，並把你選好的照片放進更新相簿。辨識都在手機上進行。";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片和影片，並把你選好的放進更新相簿。辨識都在手機上進行。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
