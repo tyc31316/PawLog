@@ -32,9 +32,11 @@ Builds installed from Xcode use the development environment and TestFlight uses 
 
 Tap the calendar button to add dogs from Apple Calendar: choose events from the next 180 days, edit the names, and add photos later. The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
 
-When you mark an update as sent, the selected photos are added to the 「待刪除」 (To delete) album. The app only adds to this album; it never removes photos from it.
+Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used.
 
-Turn on 「傳送後直接刪除選取的照片」 (Delete selected photos after sending) to delete them from the library instead. It is off by default and remembers your choice. iOS asks for confirmation every time, and deleted photos can be recovered from Recently Deleted for a limited time.
+When you mark an update as sent, the selected photos and videos are added to the 「待刪除」 (To delete) album. The app only adds to this album; it never removes anything from it.
+
+Turn on 「傳送後直接刪除選取的照片和影片」 (Delete selected photos and videos after sending) to delete them from the library instead. It is off by default and remembers your choice. iOS asks for confirmation every time, and deleted items can be recovered from Recently Deleted for a limited time.
 
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.

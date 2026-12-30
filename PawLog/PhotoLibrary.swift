@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import Foundation
 import Photos
@@ -6,6 +7,8 @@ enum PhotoLibrary {
     static let albumName = "狗狗更新"
     static let sentAlbumName = "待刪除"
     static let scanLimit = 80
+    /// Videos take much longer to check than photos, so they have their own, smaller limit.
+    static let videoScanLimit = 20
 
     static func requestAccess() async -> PHAuthorizationStatus {
         await PHPhotoLibrary.requestAuthorization(for: .readWrite)
@@ -20,6 +23,31 @@ enum PhotoLibrary {
         let result = PHAsset.fetchAssets(with: .image, options: options)
         return (0..<result.count).map { result.object(at: $0) }
             .filter { !$0.mediaSubtypes.contains(.photoScreenshot) }
+    }
+
+    /// Newest first; at most videoScanLimit videos at a time, without screen recordings.
+    static func videos(since date: Date) -> [PHAsset] {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "creationDate > %@", date as NSDate)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.fetchLimit = videoScanLimit
+        let result = PHAsset.fetchAssets(with: .video, options: options)
+        return (0..<result.count).map { result.object(at: $0) }
+            .filter { !$0.mediaSubtypes.contains(.videoScreenRecording) }
+    }
+
+    /// Still frames sampled from a video; empty if it can't be read. Videos only in iCloud are fetched in a smaller version.
+    static func frames(for asset: PHAsset) async -> [CGImage] {
+        let options = PHVideoRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .mediumQualityFormat
+        let video: AVAsset? = await withCheckedContinuation { continuation in
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
+                continuation.resume(returning: video)
+            }
+        }
+        guard let video else { return [] }
+        return await VideoTools.frames(of: video)
     }
 
     static func image(for asset: PHAsset) async -> CGImage? {

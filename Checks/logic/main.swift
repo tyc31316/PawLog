@@ -17,6 +17,14 @@ check(MatchRules.pick([p("x", 0, 0.9, false), p("y", 60, 0.1)]) == ["y", "x"], "
 check(MatchRules.pick((0..<9).map { p("\($0)", Double($0) * 60, 0) }).count == 5, "at most five photos")
 check(MatchRules.pick([p("x", 0, 0.9), p("y", 60, 0.1)], isDuplicate: { _, _ in true }) == ["x"], "only one of the duplicates is kept")
 
+let sureA = Suggestion(dogID: a, isClear: true), maybeA = Suggestion(dogID: a, isClear: false), maybeB = Suggestion(dogID: b, isClear: false)
+check(MatchRules.combine([]).isEmpty && MatchRules.combine([[], []]).isEmpty, "a video without matches has no suggestion")
+check(MatchRules.combine([[sureA], [sureA], [maybeA], [maybeB]]) == [sureA], "a stray frame does not add another dog to a video")
+check(MatchRules.combine([[sureA], [maybeA], [maybeA]]) == [maybeA], "one clear frame does not make a video clear")
+check(Set(MatchRules.combine([[maybeA], [maybeA], [maybeA], [Suggestion(dogID: b, isClear: true)]]).map(\.dogID)) == [a, b], "a dog seen clearly but briefly is kept")
+check(MatchRules.combine([[maybeA], [], [], []]) == [maybeA], "the most frequent dog is kept as a guess")
+check(VideoTools.sampleTimes(duration: 12) == [1, 3, 5, 7, 9, 11] && VideoTools.sampleTimes(duration: 0).isEmpty && VideoTools.sampleTimes(duration: .nan).isEmpty, "frames are spread over the whole video")
+
 var dog = Dog(); dog.name = "Momo"
 var cal = Calendar(identifier: .gregorian); cal.timeZone = .gmt
 dog.stayStart = cal.date(from: .init(year: 2027, month: 1, day: 1, hour: 15))!
