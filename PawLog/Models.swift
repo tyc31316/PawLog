@@ -11,6 +11,8 @@ struct Dog: Identifiable, Codable, Hashable {
     var lastUpdate: Date?
     /// File names of the reference photos; Store manages the actual files.
     var referenceFiles: [String] = []
+    /// The calendar event this dog was added from; nil if added by hand. Files from older versions don't have this field.
+    var calendarEventID: String?
 
     /// Whether the date falls within the stay (the whole end day counts).
     func isStaying(at date: Date, calendar: Calendar = .current) -> Bool {
@@ -18,6 +20,18 @@ struct Dog: Identifiable, Codable, Hashable {
         let lastDay = calendar.startOfDay(for: stayEnd)
         guard let end = calendar.date(byAdding: .day, value: 1, to: lastDay) else { return false }
         return date >= start && date < end
+    }
+
+    /// Whether the stay has not begun yet.
+    func isUpcoming(at date: Date, calendar: Calendar = .current) -> Bool {
+        date < calendar.startOfDay(for: stayStart)
+    }
+
+    /// The dates of the stay, such as "1月3日 – 1月5日".
+    var stayText: String {
+        let style = Date.FormatStyle.dateTime.month().day()
+        let start = stayStart.formatted(style), end = stayEnd.formatted(style)
+        return start == end ? start : "\(start) – \(end)"
     }
 
     var nextUpdateDue: Date {

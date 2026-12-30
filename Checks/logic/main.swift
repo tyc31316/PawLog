@@ -24,6 +24,19 @@ dog.stayEnd = cal.date(from: .init(year: 2027, month: 1, day: 3))!
 check(dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 3, hour: 23))!, calendar: cal), "the whole end day counts")
 check(!dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 4))!, calendar: cal), "the day after does not count")
 
+check(dog.isUpcoming(at: cal.date(from: .init(year: 2026, month: 12, day: 31, hour: 23))!, calendar: cal), "a future stay is upcoming")
+check(!dog.isUpcoming(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal) && dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal), "a stay is not upcoming from its first day")
+
+func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {
+    CalendarStay(id: "event", title: "", start: cal.date(from: start)!, end: cal.date(from: end)!).dog(named: " Momo ")
+}
+let timed = stay(.init(year: 2027, month: 1, day: 1, hour: 15), .init(year: 2027, month: 1, day: 3, hour: 11))
+check(timed.name == "Momo" && timed.calendarEventID == "event" && timed.referenceFiles.isEmpty, "an event becomes a dog with a trimmed name and no photos")
+check(cal.component(.hour, from: timed.stayStart) == 15 && cal.component(.day, from: timed.stayEnd) == 3, "event times are kept")
+check(cal.component(.day, from: stay(.init(year: 2027, month: 1, day: 1), .init(year: 2027, month: 1, day: 3)).stayEnd) == 2, "an event ending at midnight does not add a day")
+let oldFile = Data(#"{"id":"\#(UUID())","name":"Old","breed":"","careNotes":"","stayStart":0,"stayEnd":0,"updateIntervalHours":6,"referenceFiles":[]}"#.utf8)
+check((try? JSONDecoder().decode(Dog.self, from: oldFile))?.name == "Old", "data from before calendar import still loads")
+
 let events = [CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: a, kind: .medicine)]
 let text = DraftWriter.draft(dog: dog, events: events, language: .english)
 check(text.contains("Walks: 2") && !text.contains("Medication") && !text.contains("Meals"), "draft omits unlogged events and other dogs")

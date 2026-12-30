@@ -4,6 +4,7 @@ import SwiftUI
 struct DogListView: View {
     @EnvironmentObject private var store: Store
     @State private var adding = false
+    @State private var importing = false
     @State private var syncing = false
     @EnvironmentObject private var sync: CloudSync
 
@@ -12,19 +13,24 @@ struct DogListView: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let staying = store.dogs.filter { $0.isStaying(at: context.date) }
                     .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
-                let others = store.dogs.filter { !$0.isStaying(at: context.date) }
+                let upcoming = store.dogs.filter { $0.isUpcoming(at: context.date) }
+                    .sorted { $0.stayStart < $1.stayStart }
+                let ended = store.dogs.filter { !$0.isStaying(at: context.date) && !$0.isUpcoming(at: context.date) }
                 List {
                     if !staying.isEmpty {
                         Section("照顧中") { ForEach(staying) { row($0, now: context.date) } }
                     }
-                    if !others.isEmpty {
-                        Section("其他") { ForEach(others) { row($0, now: nil) } }
+                    if !upcoming.isEmpty {
+                        Section("即將到來") { ForEach(upcoming) { row($0, now: nil, upcoming: true) } }
+                    }
+                    if !ended.isEmpty {
+                        Section("已結束") { ForEach(ended) { row($0, now: nil) } }
                     }
                 }
                 .overlay {
                     if store.dogs.isEmpty {
                         ContentUnavailableView("還沒有狗狗", systemImage: "pawprint.fill",
-                                               description: Text("按右上角的＋新增，並加入 3 到 5 張參考照片。"))
+                                               description: Text("按右上角的＋新增，或從行事曆加入，再放 3 到 5 張參考照片。"))
                     }
                 }
             }
@@ -38,21 +44,29 @@ struct DogListView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    Button("從行事曆加入", systemImage: "calendar.badge.plus") { importing = true }
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("新增狗狗", systemImage: "plus") { adding = true }
                 }
             }
             .sheet(isPresented: $adding) { DogEditView(dog: Dog()) }
+            .sheet(isPresented: $importing) { CalendarImportView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
     }
 
-    private func row(_ dog: Dog, now: Date?) -> some View {
+    private func row(_ dog: Dog, now: Date?, upcoming: Bool = false) -> some View {
         NavigationLink(value: dog.id) {
             HStack(spacing: 12) {
                 DogAvatar(dog: dog, size: 48)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(dog.name).font(.headline)
                     if let now { UpdateStatus(dog: dog, now: now) }
+                    else if upcoming {
+                        Text(dog.stayText).font(.subheadline).foregroundStyle(.secondary)
+                        if dog.referenceFiles.isEmpty { Text("還沒有參考照片").font(.footnote).foregroundStyle(.orange) }
+                    }
                     else { Text(dog.breed).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
