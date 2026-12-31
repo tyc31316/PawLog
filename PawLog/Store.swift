@@ -19,7 +19,7 @@ final class Store: ObservableObject {
         var pending: PendingUpdate?
         /// Photos you chose not to clean up, so they are not preselected again. nil in files from older versions.
         var kept: Set<String>?
-        /// nil when iCloud sync is off; files from older versions don't have this field either.
+        /// nil when sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
 
         mutating func forget(_ dogID: UUID) {
@@ -204,11 +204,11 @@ final class Store: ObservableObject {
 
     func removeReference(_ name: String) { try? FileManager.default.removeItem(at: referenceURL(name)) }
 
-    // MARK: - iCloud sync
+    // MARK: - Sync
 
-    /// Starts syncing and queues all data on this phone. Uses the earliest time so it never overwrites versions already in iCloud.
-    func startCloud(zoneOwner: String?) {
-        data.cloud = SyncState(zoneOwner: zoneOwner)
+    /// Starts syncing and queues all data on this phone. Uses the earliest time so it never overwrites versions already on the server.
+    func startCloud() {
+        data.cloud = SyncState()
         let earliest = Date(timeIntervalSinceReferenceDate: 0)
         for dog in data.dogs {
             mark(.dog(dog.id), modified: earliest)

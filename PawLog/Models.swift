@@ -15,8 +15,21 @@ struct Dog: Identifiable, Codable, Hashable {
     var calendarEventID: String?
     /// When you ended the stay by hand, before stayEnd; nil otherwise. Files from older versions don't have this field.
     var endedAt: Date?
+    /// true for your own dog; use isMine to read it. Files from older versions don't have this field.
+    var own: Bool?
 
-    /// Whether the date falls within the stay (the whole end day counts, unless you ended the stay earlier).
+    /// Your own dog lives with you: its stay dates mean nothing, it needs no updates, and its photos are never cleaned up.
+    var isMine: Bool {
+        get { own == true }
+        set { own = newValue ? true : nil }
+    }
+
+    /// Whether the dog may be in a photo taken at that time.
+    func mayAppear(at date: Date, calendar: Calendar = .current) -> Bool {
+        isMine || isStaying(at: date, calendar: calendar)
+    }
+
+    /// Whether the date falls within the stay (the whole end day counts, unless you ended the stay earlier). Never true for your own dog.
     func isStaying(at date: Date, calendar: Calendar = .current) -> Bool {
         if let endedAt, date >= endedAt { return false }
         return isPlanned(at: date, calendar: calendar)
@@ -28,6 +41,7 @@ struct Dog: Identifiable, Codable, Hashable {
     }
 
     private func isPlanned(at date: Date, calendar: Calendar) -> Bool {
+        guard !isMine else { return false }
         let start = calendar.startOfDay(for: stayStart)
         let lastDay = calendar.startOfDay(for: stayEnd)
         guard let end = calendar.date(byAdding: .day, value: 1, to: lastDay) else { return false }
@@ -36,7 +50,7 @@ struct Dog: Identifiable, Codable, Hashable {
 
     /// Whether the stay has not begun yet.
     func isUpcoming(at date: Date, calendar: Calendar = .current) -> Bool {
-        date < calendar.startOfDay(for: stayStart)
+        !isMine && date < calendar.startOfDay(for: stayStart)
     }
 
     /// The dates of the stay, such as "1月3日 – 1月5日".

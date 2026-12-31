@@ -76,6 +76,25 @@ check(cleanup([], byHand: true) == .unsure && cleanup([UUID()]) == .unsure, "a p
 check(!CleanupRules.isRelevant(date: taken, possible: [late.id], dogs: [updated, late], now: .now)
     && CleanupRules.isRelevant(date: taken, possible: [updated.id, late.id], dogs: [updated, late], now: .now), "photos nobody is done with are not examined")
 
+var ola = Dog(); ola.isMine = true; ola.lastUpdate = .now
+func ownCleanup(_ suggestions: [Suggestion], confirmed: Set<UUID>? = nil, dogs count: Int = 1) -> CleanupGroup {
+    let dogs = [updated, late, ola]
+    return CleanupRules.group(.init(id: "photo", date: taken, dogCount: count, suggestions: suggestions,
+                                    tags: CleanupRules.tags(confirmed: confirmed, suggestions: suggestions, dogCount: count, dogs: dogs),
+                                    isConfirmed: confirmed != nil), dogs: dogs, now: .now)
+}
+let sureOla = Suggestion(dogID: ola.id, isClear: true), maybeOla = Suggestion(dogID: ola.id, isClear: false)
+let sureGuest = Suggestion(dogID: updated.id, isClear: true)
+check(ola.mayAppear(at: .distantPast) && ola.mayAppear(at: .distantFuture) && !late.mayAppear(at: .distantPast), "your own dog may be in any photo")
+check(!ola.isStaying(at: .now) && !ola.isUpcoming(at: .distantPast) && !ola.canResume(at: .now), "your own dog has no stay")
+check((try? JSONDecoder().decode(Dog.self, from: JSONEncoder().encode(ola)))?.isMine == true
+      && (try? JSONDecoder().decode(Dog.self, from: oldFile))?.isMine == false, "whose dog it is is saved, and dogs from older versions are guests")
+check(ownCleanup([sureOla]) == .own && ownCleanup([maybeOla]) == .own && !CleanupGroup.own.canCollect, "photos of your own dog are kept, even if unclear")
+check(ownCleanup([sureGuest, sureOla], dogs: 2) == .own, "a photo of your own dog with a guest is kept")
+check(ownCleanup([sureGuest, sureOla], confirmed: [updated.id], dogs: 2) == .own, "your own dog is noticed in photos confirmed before it was added")
+check(ownCleanup([sureOla], confirmed: [updated.id]) == .ready, "a wrong match with your own dog can be corrected")
+check(!CleanupRules.isRelevant(date: taken, possible: [ola.id], dogs: [updated, ola], now: .now), "photos that can only show your own dog are not examined")
+
 func cacheChecks() async throws {
 let folder = URL.temporaryDirectory.appendingPathComponent("pawlog-cache-\(UUID())")
 let cache = RecognitionCache(folder: folder)
@@ -186,6 +205,9 @@ check(firstBars == [.init(dogID: long.id, columns: 2...6, lane: 0, isStart: true
                     .init(dogID: later.id, columns: 5...6, lane: 1, isStart: true, isEnd: true)], "overlapping stays get their own lane and free lanes are reused")
 check(StayCalendar.bars([short, long], week: january[2], calendar: gregorian) == [.init(dogID: long.id, columns: 0...2, lane: 0, isStart: false, isEnd: true)], "a stay continues in the next week")
 
+var resident = stay(day(1, 5), day(1, 12)); resident.isMine = true
+check(StayCalendar.dogs([resident], on: day(1, 6), calendar: gregorian).isEmpty && StayCalendar.bars([resident], week: january[1], calendar: gregorian).isEmpty, "your own dog is not on the calendar")
+
 let through = (0..<3).map { _ in stay(day(1, 1), day(1, 31)) }
 let changing = (0..<5).map { _ in stay(day(1, 5), day(1, 12)) }
 let quietWeek = StayCalendar.bars(through + [long, short], week: january[1], calendar: gregorian)
@@ -205,6 +227,8 @@ final class FakeCenter: ReminderCenter {
 let center = FakeCenter()
 await Reminders.reschedule([], center: center)
 check(center.asked == 0, "no permission request without dogs")
+await Reminders.reschedule([ola], center: center)
+check(center.asked == 0 && center.pending.isEmpty, "your own dog gets no reminder")
 var staying = Dog(); staying.lastUpdate = .now
 await Reminders.reschedule([staying], center: center)
 check(center.pending == [staying.id.uuidString], "a staying dog gets a reminder")

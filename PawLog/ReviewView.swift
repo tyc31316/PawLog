@@ -49,7 +49,7 @@ final class ReviewModel: ObservableObject {
             let missing = try await matcher.loadReferences(Dictionary(uniqueKeysWithValues: dogs.map {
                 ($0.id, $0.referenceFiles.map(store.referenceURL))
             }))
-            let names = dogs.filter { missing.contains($0.id) && ($0.id == dog.id || $0.isStaying(at: .now)) }.map(\.name)
+            let names = dogs.filter { missing.contains($0.id) && ($0.id == dog.id || $0.mayAppear(at: .now)) }.map(\.name)
             if !names.isEmpty { warnings.append("\(names.joined(separator: "、"))沒有參考照片，無法自動比對，請手動標記。") }
         } catch {
             phase = .failed("無法分析參考照片：\(error.localizedDescription)")
@@ -61,7 +61,7 @@ final class ReviewModel: ObservableObject {
             if Task.isCancelled { return }
             phase = .scanning(index + 1, assets.count)
             let date = asset.creationDate ?? .now
-            let candidates = Set(dogs.filter { $0.isStaying(at: date) }.map(\.id))
+            let candidates = Set(dogs.filter { $0.mayAppear(at: date) }.map(\.id))
             let known = store.confirmed[asset.localIdentifier]
             do {
                 guard let (found, loaded) = try await matcher.examine(asset) else { failures += 1; continue }

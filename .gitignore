@@ -3,3 +3,5 @@ xcuserdata/
 build/
 DerivedData/
 .build/
+# Identifies your Firebase project; this repository is public.
+GoogleService-Info.plist

@@ -25,7 +25,7 @@ final class CleanupModel: ObservableObject {
         let collected = PhotoLibrary.toDeleteIDs()
         func candidates(_ asset: PHAsset) -> Set<UUID> {
             let date = asset.creationDate ?? now
-            return Set(dogs.filter { $0.isStaying(at: date) }.map(\.id))
+            return Set(dogs.filter { $0.mayAppear(at: date) }.map(\.id))
         }
         let assets = PhotoLibrary.cleanupCandidates().filter {
             !collected.contains($0.localIdentifier) && CleanupRules.isRelevant(
@@ -34,9 +34,11 @@ final class CleanupModel: ObservableObject {
 
         let matcher = PhotoMatcher()
         do {
-            _ = try await matcher.loadReferences(Dictionary(uniqueKeysWithValues: dogs.map {
+            let missing = try await matcher.loadReferences(Dictionary(uniqueKeysWithValues: dogs.map {
                 ($0.id, $0.referenceFiles.map(store.referenceURL))
             }))
+            let names = dogs.filter { $0.isMine && missing.contains($0.id) }.map(\.name)
+            if !names.isEmpty { warnings.append("\(names.joined(separator: "、"))沒有參考照片，認不出牠，牠的照片可能被當成別的狗。") }
         } catch {
             phase = .failed("無法分析參考照片：\(error.localizedDescription)")
             return
@@ -58,7 +60,8 @@ final class CleanupModel: ObservableObject {
                 photos.append(CleanupPhoto(
                     id: id, date: asset.creationDate ?? now, duration: asset.mediaType == .video ? asset.duration : nil,
                     cover: found.cover, isFavorite: asset.isFavorite, dogCount: found.dogCount, suggestions: suggestions,
-                    tags: known ?? Set(suggestions.map(\.dogID)), isConfirmed: known != nil))
+                    tags: CleanupRules.tags(confirmed: known, suggestions: suggestions, dogCount: found.dogCount, dogs: dogs),
+                    isConfirmed: known != nil))
             } catch { failures += 1 }
         }
         if Task.isCancelled { return }
@@ -84,7 +87,7 @@ final class CleanupModel: ObservableObject {
     func collect(store: Store) async throws -> Int {
         let groups = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, CleanupRules.group($0, dogs: store.dogs, now: .now)) })
         // A dog's update may have been undone meanwhile.
-        let moving = selected.filter { groups[$0].map { !$0.isWaiting } ?? false }
+        let moving = selected.filter { groups[$0]?.canCollect ?? false }
         try await PhotoLibrary.addToDeleteAlbum(Array(moving))
         store.setKept(Set(groups.filter { $0.value == .ready && !moving.contains($0.key) }.keys), notKept: moving)
         photos.removeAll { moving.contains($0.id) }
@@ -138,9 +141,10 @@ struct CleanupView: View {
             case .ready: 0
             case .unsure: 1
             case .waiting: 2
+            case .own: 3
             }
         }
-        let ready = groups[0] ?? [], unsure = groups[1] ?? [], waiting = groups[2] ?? []
+        let ready = groups[0] ?? [], unsure = groups[1] ?? [], waiting = groups[2] ?? [], own = groups[3] ?? []
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(model.warnings, id: \.self) {
@@ -163,6 +167,9 @@ struct CleanupView: View {
                 if !waiting.isEmpty {
                     section("還在等", waiting, note: "照片裡還有狗沒更新，更新之後才能整理。", selectable: false)
                 }
+                if !own.isEmpty {
+                    section("自己的狗", own, note: "照片裡有\(ownNames)，會留著，不會放進待刪除。認錯的話，點名字改標籤。", selectable: false)
+                }
             }
             .padding()
         }
@@ -177,6 +184,8 @@ struct CleanupView: View {
             }
         }
     }
+
+    private var ownNames: String { store.dogs.filter(\.isMine).map(\.name).joined(separator: "、") }
 
     private func section(_ title: String, _ photos: [CleanupPhoto], note: String, selectable: Bool) -> some View {
         let named = Set(photos.filter { photo in store.dogs.contains { photo.tags.contains($0.id) } }.map(\.id))
@@ -219,6 +228,7 @@ struct CleanupView: View {
         case .ready: return tagged
         case .unsure: return tagged.isEmpty ? "是誰？" : "\(tagged)？"
         case .waiting(let dogs): return "等 \(names(dogs))"
+        case .own: return tagged
         }
     }
 

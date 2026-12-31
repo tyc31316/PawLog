@@ -15,8 +15,8 @@ enum Reminders {
     static func reschedule(_ dogs: [Dog], center: ReminderCenter = UNUserNotificationCenter.current()) async {
         // Clear old reminders first, so none remain after the last dog is deleted.
         center.removeAllPendingNotificationRequests()
-        // With no dogs, there is no need to ask for notification permission.
-        guard !dogs.isEmpty else { return }
+        // Without dogs to update, there is no need to ask for notification permission.
+        guard dogs.contains(where: { !$0.isMine }) else { return }
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         for dog in dogs {
             let wait = dog.nextUpdateDue.timeIntervalSinceNow

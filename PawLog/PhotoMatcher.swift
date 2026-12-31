@@ -252,6 +252,14 @@ enum ImageTools {
         return CGImageDestinationFinalize(out) ? data as Data : nil
     }
 
+    /// Makes a JPEG fit into that many bytes by scaling it down.
+    static func shrink(_ data: Data, toBytes limit: Int) -> Data? {
+        for side in [1024, 768, 512] {
+            if let smaller = decode(data, maxSide: side).flatMap(jpeg), smaller.count <= limit { return smaller }
+        }
+        return nil
+    }
+
     /// Vision's origin is at the bottom left; CGImage's is at the top left.
     static func pixelRect(_ box: CGRect, in size: CGSize) -> CGRect {
         CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height,

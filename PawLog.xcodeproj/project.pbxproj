@@ -211,7 +211,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "歐拉要上班";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "用來讀取寄養行程，把你選的行程加成狗狗。不會修改行事曆。";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片和影片，並把你選好的放進更新相簿。辨識都在手機上進行。";
@@ -237,7 +236,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "歐拉要上班";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "用來讀取寄養行程，把你選的行程加成狗狗。不會修改行事曆。";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "用來找出寄養狗狗的照片和影片，並把你選好的放進更新相簿。辨識都在手機上進行。";

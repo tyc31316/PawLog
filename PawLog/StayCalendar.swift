@@ -80,8 +80,9 @@ enum StayCalendar {
         return total <= shown + 1 ? total : shown
     }
 
+    /// Leaves out your own dog, which has no stay.
     private static func sorted(_ dogs: [Dog], calendar: Calendar) -> [Dog] {
-        dogs.map { ($0, $0.stayDays(calendar: calendar)) }
+        dogs.filter { !$0.isMine }.map { ($0, $0.stayDays(calendar: calendar)) }
             .sorted { a, b in
                 if a.1.lowerBound != b.1.lowerBound { return a.1.lowerBound < b.1.lowerBound }
                 if a.1.upperBound != b.1.upperBound { return a.1.upperBound > b.1.upperBound }

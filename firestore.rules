@@ -1,0 +1,14 @@
+rules_version = '2';
+
+// Paste this into the Firebase console (Firestore Database > Rules) and replace the two addresses with the
+// Google accounts that may use the data, in lower case. This repository is public, so don't commit the real ones.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /items/{item} {
+      // Items are never really deleted, only marked, so the other phone learns about it.
+      allow read, create, update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['first@gmail.com', 'second@gmail.com'];
+    }
+  }
+}

@@ -9,28 +9,27 @@ A standalone prototype for iOS 18+; it does not connect to Rover. Requires Xcode
 
 Vision can't compare photos in the simulator, so there you can only tag them by hand. Test automatic dog recognition on an iPhone.
 
-## iCloud sync (currently off)
+## Sync with Firebase
 
-Free developer accounts can't use iCloud, so sync is off for now. Once you have a paid account, turn it on like this:
+Two phones can share the same data through a free Firebase project; no paid Apple developer account is needed. The sync button on the home screen appears once `GoogleService-Info.plist` is part of the build.
 
-1. Change `isAvailable` to `true` in `PawLog/CloudSync.swift`.
-2. In Xcode's Build Settings, search for Code Signing Entitlements and enter `PawLog.entitlements` for both Debug and Release.
+1. In the [Firebase console](https://console.firebase.google.com), create a project on the free Spark plan. Google Analytics is not needed.
+2. Under Authentication → Sign-in method, turn on Google.
+3. Add an iOS app with your Bundle Identifier, download `GoogleService-Info.plist` and put it in the `PawLog/` folder. If you downloaded it before turning on Google, download it again. Skip the other steps, because the app talks to Firebase directly and needs no packages. Git ignores the file.
+4. Under Firestore Database, create the default database in production mode, Standard edition, in a location near you. It can't be moved later.
+5. Paste `firestore.rules` into the Rules tab, replace the two addresses with your Google accounts in lower case, and publish. Anyone can sign in with Google, but only these two accounts get access. Nobody else can read or change the data.
+6. Install the app on both phones from Xcode, tap the sync button at the top left, and sign in with each person's own Google account.
 
-This requires the paid Apple Developer Program. Data is stored in the inviter's private iCloud space, and the other person joins with an invitation link.
+What both phones had before is merged. If you had both added the same dog, delete one of the two.
 
-First-time setup:
-
-1. In Xcode's Signing & Capabilities, choose the paid Team and confirm that the iCloud container `iCloud.<Bundle Identifier>` is checked and not shown in red.
-2. Install the app on your own iPhone from Xcode, then tap the cloud at the top left to turn on sync.
-3. Add a dog with a reference photo, log one event, prepare an update and answer 「傳了」 (Sent) when you return to the app, then tap 「邀請另一半」 (Invite your partner) to send an invitation. This creates every record type in the development environment.
-4. In the [CloudKit Console](https://icloud.developer.apple.com), select this container and click Deploy Schema Changes to deploy to Production. **Without this step, TestFlight and App Store builds can't sync.** Repeat it whenever you add a record type or field.
-
-Builds installed from Xcode use the development environment and TestFlight uses production; data is not shared between them. Both people must use the same kind of build, and after moving to TestFlight you need to turn on sync and send the invitation again.
-
-- Dog details, reference photos, care events and the last update time are synced. Photos in the library and photo assignments stay on each phone.
+- Dog details, reference photos, care events and the last update time are synced. Photos in the library and photo assignments stay on each phone. The synced data is stored on Google's servers.
+- Changes are sent right away and fetched when the app opens and every 15 seconds while it is open. There are no push notifications, so a phone learns about an update sent by the other one only after opening the app; until then it may still show a reminder.
+- Without a connection the app works as usual and catches up later.
 - If both sides edited the same item, the later edit wins; deletion always takes priority.
 
 Tap the calendar button to add dogs from Apple Calendar: choose events from the next 180 days, edit the names, and add photos later. The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
+
+For your own dog, turn on 「這是我自己的狗」 (This is my own dog) when adding or editing it, and add reference photos. It has no stay dates, updates or reminders, is not on the calendar, and is listed under 「我的狗」 (My dogs). It is compared with every photo regardless of the date, so it is recognized instead of being taken for a guest.
 
 The 「行事曆」 (Calendar) tab shows a month with a bar for each dog's stay. Tap a day to list its dogs and see who arrives or leaves; swipe or use the arrows to change months. A stay ended early stops on the day you ended it. When a week is too full, dogs staying the whole week are counted as "+n"; dogs arriving or leaving that week are always shown. It shows the dogs in this app, not other Apple Calendar events.
 
@@ -46,11 +45,12 @@ To record an update without the update screen, tap 「標記已更新」 (Mark a
 
 Each photo and video is examined only once. What was found is saved on this phone, one small file per photo, and reused for every dog and on the cleanup screen. The dogs' features are saved rather than their names, so adding a dog or changing reference photos only repeats the quick comparison. Edited photos are examined again, and files of deleted photos are removed. After changing the model or how photos are examined, increase `RecognitionCache.version`.
 
-To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into three groups:
+To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into four groups:
 
 - 「可以整理」 (Ready): the dogs are recognized clearly or were confirmed before, and every one of them was updated after the photo was taken or has ended its stay. These are preselected, except favorites and photos you left out last time.
 - 「需要確認」 (Needs a look): it is unclear which dog it is, or there are more dogs than tags.
 - 「還在等」 (Waiting): a dog in the photo still needs an update. These can't be selected.
+- 「自己的狗」 (Own dog): your own dog is in the photo, alone or with guests, even if the match is unclear. These are kept and can't be selected; if it is a wrong match, change the tag.
 
 The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.
 
