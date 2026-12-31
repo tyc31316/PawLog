@@ -12,13 +12,6 @@ struct Suggestion: Equatable {
     var isClear: Bool
 }
 
-struct PhotoAnalysis {
-    var dogCount = 0
-    var suggestions: [Suggestion] = []
-    var quality: Float = 0
-    var wholePrint: VNFeaturePrintObservation?
-}
-
 struct RankedPhoto {
     var id: String
     var date: Date
@@ -43,7 +36,7 @@ enum MatchRules {
             && sorted[1].value - best.value >= minimumGap)
     }
 
-    /// Merges the suggestions from the frames of one video; pass only frames that contain a dog.
+    /// Merges the suggestions from the frames of one video; pass only frames that contain a dog. A photo is a single frame.
     /// A dog counts if it is clear in any frame or appears in at least half of them. If none does, the most frequent one is kept.
     /// It is a clear match only if at least half of the frames suggesting it are clear, so one lucky frame is not enough.
     static func combine(_ frames: [[Suggestion]]) -> [Suggestion] {
@@ -82,7 +75,10 @@ actor PhotoMatcher {
     static let canCompare = true
     #endif
 
+    let cache: RecognitionCache
     private var references: [UUID: [[Float]]] = [:]
+
+    init(cache: RecognitionCache = RecognitionCache()) { self.cache = cache }
 
     /// Returns the dogs that have no usable reference photos.
     func loadReferences(_ files: [UUID: [URL]]) throws -> Set<UUID> {
@@ -91,55 +87,80 @@ actor PhotoMatcher {
         let embedder = try PetEmbedder.shared.get()
         for (id, urls) in files {
             for url in urls {
+                // A reference file never changes, so its name is enough to recognize it.
+                let name = url.lastPathComponent
+                if let saved = cache.read(name, signature: "")?.frames.first?.first {
+                    references[id, default: []].append(saved.floats)
+                    continue
+                }
                 guard let data = try? Data(contentsOf: url), let image = ImageTools.decode(data) else { continue }
                 let crop = try Self.dogCrops(image).max { $0.width * $0.height < $1.width * $1.height } ?? image
-                references[id, default: []].append(try embedder.embedding(crop))
+                let features = try embedder.embedding(crop)
+                references[id, default: []].append(features)
+                cache.write(Findings(dogCount: 1, frames: [[Data(floats: features)]]), for: name, signature: "")
             }
         }
         return Set(files.keys).subtracting(references.keys)
     }
 
-    func analyze(_ image: CGImage, candidates: Set<UUID>) throws -> PhotoAnalysis {
-        var result = try findDogs(image, candidates: candidates)
-        if result.dogCount > 0 && Self.canCompare { result.wholePrint = try Self.featurePrint(image) }
-        return result
+    func examine(_ image: CGImage) throws -> Findings {
+        let dogs = try Self.dogFeatures(image)
+        guard dogs.count > 0 else { return Findings() }
+        return Findings(dogCount: dogs.count, frames: [dogs.features], quality: Self.quality(image),
+                        print: Self.canCompare ? try Self.archive(Self.featurePrint(image)) : nil)
     }
 
-    /// Checks each frame and merges the results. The cover is the best-looking frame with a dog in it.
-    func analyze(video frames: [CGImage], candidates: Set<UUID>) throws -> (result: PhotoAnalysis, cover: CGImage?) {
-        var found: [(result: PhotoAnalysis, image: CGImage)] = []
+    /// Examines each frame. The cover is the best-looking frame with a dog in it. Returns nil without frames.
+    func examine(video frames: [CGImage]) throws -> (findings: Findings, cover: CGImage)? {
+        guard var cover = frames.first else { return nil }
+        var findings = Findings()
         for frame in frames {
             try Task.checkCancellation()
-            let result = try findDogs(frame, candidates: candidates)
-            if result.dogCount > 0 { found.append((result, frame)) }
+            let dogs = try Self.dogFeatures(frame)
+            guard dogs.count > 0 else { continue }
+            let quality = Self.quality(frame)
+            if findings.frames.isEmpty || quality > findings.quality { (cover, findings.quality) = (frame, quality) }
+            findings.dogCount = max(findings.dogCount, dogs.count)
+            findings.frames.append(dogs.features)
         }
-        guard let best = found.max(by: { $0.result.quality < $1.result.quality }) else { return (PhotoAnalysis(), frames.first) }
-        return (PhotoAnalysis(dogCount: found.map(\.result.dogCount).max() ?? 0,
-                              suggestions: MatchRules.combine(found.map(\.result.suggestions)),
-                              quality: best.result.quality), best.image)
+        findings.cover = ImageTools.jpeg(cover)
+        return (findings, cover)
     }
 
-    private func findDogs(_ image: CGImage, candidates: Set<UUID>) throws -> PhotoAnalysis {
-        let crops = try Self.dogCrops(image)
-        guard !crops.isEmpty else { return PhotoAnalysis() }
-        var result = PhotoAnalysis(dogCount: crops.count)
-        result.quality = Self.quality(image)
-        guard Self.canCompare else { return result }
+    /// Compares the dogs found with the reference photos. Quick, so it runs every time.
+    func identify(_ findings: Findings, candidates: Set<UUID>) -> [Suggestion] {
+        let known = references.filter { candidates.contains($0.key) }
+        return MatchRules.combine(findings.frames.map { dogs in
+            var found: [Suggestion] = []
+            for dog in dogs {
+                let features = dog.floats
+                guard let match = MatchRules.suggest(known.compactMapValues { prints in
+                    prints.map { PetEmbedder.distance($0, features) }.min()
+                }) else { continue }
+                if let i = found.firstIndex(where: { $0.dogID == match.dogID }) {
+                    found[i].isClear = found[i].isClear || match.isClear
+                } else {
+                    found.append(match)
+                }
+            }
+            return found
+        })
+    }
+
+    /// The features are empty where dogs can't be compared.
+    private static func dogFeatures(_ image: CGImage) throws -> (count: Int, features: [Data]) {
+        let crops = try dogCrops(image)
+        guard !crops.isEmpty, canCompare else { return (crops.count, []) }
         let embedder = try PetEmbedder.shared.get()
-        for crop in crops {
-            let print = try embedder.embedding(crop)
-            var distances: [UUID: Float] = [:]
-            for (id, prints) in references where candidates.contains(id) {
-                distances[id] = prints.map { PetEmbedder.distance($0, print) }.min()
-            }
-            guard let match = MatchRules.suggest(distances) else { continue }
-            if let i = result.suggestions.firstIndex(where: { $0.dogID == match.dogID }) {
-                result.suggestions[i].isClear = result.suggestions[i].isClear || match.isClear
-            } else {
-                result.suggestions.append(match)
-            }
-        }
-        return result
+        return (crops.count, try crops.map { Data(floats: try embedder.embedding($0)) })
+    }
+
+    static func archive(_ print: VNFeaturePrintObservation) throws -> Data {
+        try NSKeyedArchiver.archivedData(withRootObject: print, requiringSecureCoding: true)
+    }
+
+    static func unarchive(_ data: Data) -> VNFeaturePrintObservation? {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClass: VNFeaturePrintObservation.self, from: data)
     }
 
     static func distance(_ a: VNFeaturePrintObservation, _ b: VNFeaturePrintObservation) throws -> Float {

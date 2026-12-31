@@ -30,7 +30,7 @@ final class ReviewModel: ObservableObject {
     func scan(for dog: Dog, store: Store) async {
         let status = await PhotoLibrary.requestAccess()
         guard status == .authorized || status == .limited else {
-            phase = .failed("沒有照片權限。請到「設定」裡的「狗狗日誌」開啟照片存取。")
+            phase = .failed("沒有照片權限。請到「設定」裡的「歐拉要上班」開啟照片存取。")
             return
         }
         if status == .limited { warnings.append("目前只能看到你允許的部分照片，新拍的照片可能不會出現。") }
@@ -62,27 +62,23 @@ final class ReviewModel: ObservableObject {
             phase = .scanning(index + 1, assets.count)
             let date = asset.creationDate ?? .now
             let candidates = Set(dogs.filter { $0.isStaying(at: date) }.map(\.id))
-            let isVideo = asset.mediaType == .video
+            let known = store.confirmed[asset.localIdentifier]
             do {
-                let result: PhotoAnalysis, image: CGImage
-                if isVideo {
-                    let checked = try await matcher.analyze(video: PhotoLibrary.frames(for: asset), candidates: candidates)
-                    guard let cover = checked.cover else { failures += 1; continue }
-                    (result, image) = (checked.result, cover)
-                } else {
-                    guard let still = await PhotoLibrary.image(for: asset) else { failures += 1; continue }
-                    (result, image) = (try await matcher.analyze(still, candidates: candidates), still)
-                }
-                let known = store.confirmed[asset.localIdentifier]
-                guard result.dogCount > 0 || known != nil else { continue }
+                guard let (found, loaded) = try await matcher.examine(asset) else { failures += 1; continue }
+                guard found.dogCount > 0 || known != nil else { continue }
+                var image = loaded ?? found.cover.flatMap { ImageTools.decode($0) }
+                if image == nil { image = await PhotoLibrary.image(for: asset) }
+                guard let image else { failures += 1; continue }
+                let suggestions = await matcher.identify(found, candidates: candidates)
                 photos.append(ReviewPhoto(
-                    id: asset.localIdentifier, date: date, image: image, duration: isVideo ? asset.duration : nil,
-                    dogIDs: known ?? Set(result.suggestions.map(\.dogID)),
-                    isClear: result.suggestions.first { $0.dogID == dog.id }?.isClear ?? false,
-                    isConfirmed: known != nil, quality: result.quality, print: result.wholePrint))
+                    id: asset.localIdentifier, date: date, image: image, duration: asset.mediaType == .video ? asset.duration : nil,
+                    dogIDs: known ?? Set(suggestions.map(\.dogID)),
+                    isClear: suggestions.first { $0.dogID == dog.id }?.isClear ?? false,
+                    isConfirmed: known != nil, quality: found.quality, print: found.print.flatMap(PhotoMatcher.unarchive)))
             } catch { failures += 1 }
         }
         if failures > 0 { warnings.append("有 \(failures) 個照片或影片無法讀取或分析。") }
+        await matcher.pruneCache(references: Set(dogs.flatMap(\.referenceFiles)))
 
         let mine = photos.filter { $0.dogIDs.contains(dog.id) }
         let prints = Dictionary(uniqueKeysWithValues: photos.map { ($0.id, $0.print) })
@@ -123,8 +119,11 @@ struct ReviewView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = ReviewModel()
-    @AppStorage("draftLanguage") private var language = DraftLanguage.english
     @State private var draft = ""
+    /// The AI writing in progress; nil when idle.
+    @State private var writing: Task<Void, Never>?
+    /// Why the AI could not write the draft.
+    @State private var writingError: String?
     @State private var status: String?
     /// Why the photos could not be put in the album; shown as an alert.
     @State private var albumError: String?
@@ -170,11 +169,16 @@ struct ReviewView: View {
             }
         }
         // Closing this screen without confirming gives up this update, so it is not asked about again.
-        .onDisappear { store.discardPending() }
+        .onDisappear {
+            writing?.cancel()
+            store.discardPending()
+        }
         .task {
             startedAt = .now
-            writeDraft()
+            // Used as is if the AI can't write one.
+            draft = DraftWriter.draft(dog: dog, events: newEvents)
             await model.scan(for: dog, store: store)
+            if model.phase == .ready, !model.selected.isEmpty, !Task.isCancelled { startWriting() }
         }
     }
 
@@ -198,14 +202,21 @@ struct ReviewView: View {
                 HStack {
                     Text("更新文字").font(.headline)
                     Spacer()
-                    Picker("語言", selection: $language) {
-                        ForEach(DraftLanguage.allCases) { Text($0.rawValue).tag($0) }
+                    if writing == nil {
+                        Button("用 AI 重寫", systemImage: "sparkles", action: startWriting).disabled(model.selected.isEmpty)
+                    } else {
+                        Button("停止", action: stopWriting)
                     }
-                    .onChange(of: language) { writeDraft() }
                 }
                 TextEditor(text: $draft).frame(minHeight: 180).padding(8)
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
-                Text("草稿只包含你記錄過的事。送出前請再看一次。").font(.footnote).foregroundStyle(.secondary)
+                    .disabled(writing != nil).opacity(writing == nil ? 1 : 0.3)
+                    .overlay { if writing != nil { ProgressView("AI 正在看選取的照片和影片") } }
+                if let writingError {
+                    Label(writingError, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+                }
+                Text("AI 只在手機上看選取的照片和影片，可能會看錯；條列的項目來自你的紀錄。改選照片後可以重寫，會取代目前的文字。送出前請再看一次。")
+                    .font(.footnote).foregroundStyle(.secondary)
                 if let status { Text(status).font(.footnote) }
                 actions
             }
@@ -217,7 +228,7 @@ struct ReviewView: View {
         Button { Task { await send() } } label: {
             Text("複製文字、存相片並打開 Rover").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent).disabled(working)
+        .buttonStyle(.borderedProminent).disabled(working || writing != nil)
         Text("選取的照片和影片會放進「\(PhotoLibrary.albumName)」相簿，取代上一次的內容。")
             .font(.footnote).foregroundStyle(.secondary)
     }
@@ -227,28 +238,9 @@ struct ReviewView: View {
             ForEach(photos) { photo in
                 let isSelected = model.selected.contains(photo.id)
                 VStack(spacing: 4) {
-                    Button { model.selected.formSymmetricDifference([photo.id]) } label: {
-                        Color.clear.aspectRatio(1, contentMode: .fit)
-                            .overlay { Image(decorative: photo.image, scale: 1).resizable().scaledToFill() }
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .contentShape(Rectangle())
-                            .overlay(alignment: .topTrailing) {
-                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                    .font(.title3).foregroundStyle(.white, isSelected ? Color.accentColor : .clear)
-                                    .shadow(radius: 2).padding(6)
-                            }
-                            .overlay(alignment: .bottomLeading) {
-                                if let duration = photo.duration {
-                                    Label(Self.length(duration), systemImage: "video.fill")
-                                        .font(.caption2.monospacedDigit()).foregroundStyle(.white)
-                                        .padding(.horizontal, 6).padding(.vertical, 3)
-                                        .background(.black.opacity(0.55), in: Capsule()).padding(6)
-                                }
-                            }
+                    PhotoTile(image: photo.image, date: photo.date, duration: photo.duration, isSelected: isSelected) {
+                        model.selected.formSymmetricDifference([photo.id])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(photo.duration.map { "影片 \(Self.length($0))" } ?? "照片")，\(photo.date.formatted(date: .omitted, time: .shortened))")
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     Menu {
                         ForEach(store.dogs) { other in
                             Button { model.toggle(other.id, on: photo.id, current: dog.id) } label: {
@@ -262,10 +254,6 @@ struct ReviewView: View {
         }
     }
 
-    private static func length(_ seconds: TimeInterval) -> String {
-        Duration.seconds(seconds.rounded()).formatted(.time(pattern: .minuteSecond))
-    }
-
     private func label(_ photo: ReviewPhoto) -> String {
         let names = store.dogs.filter { photo.dogIDs.contains($0.id) }.map(\.name).joined(separator: "、")
         if names.isEmpty { return "是誰？" }
@@ -273,9 +261,49 @@ struct ReviewView: View {
         return photo.dogIDs.contains(dog.id) && !photo.isClear && !photo.isConfirmed ? "\(names)？" : names
     }
 
-    private func writeDraft() {
-        let since = dog.lastUpdate ?? dog.stayStart
-        draft = DraftWriter.draft(dog: dog, events: store.events(for: dog.id, since: since), language: language)
+    private var newEvents: [CareEvent] { store.events(for: dog.id, since: dog.lastUpdate ?? dog.stayStart) }
+
+    /// Replaces the draft with one written from the selected photos and videos. If that fails, the draft stays as it is.
+    private func startWriting() {
+        writingError = nil
+        let selected = model.photos.filter { model.selected.contains($0.id) }.sorted { $0.date < $1.date }
+        writing = Task {
+            var result: String?, problem: String?
+            do {
+                let media = await media(from: AIWriter.spread(selected, count: AIWriter.mediaLimit))
+                try Task.checkCancellation()
+                result = try await AIWriter.write(dogName: dog.name, breed: dog.breed, media: media)
+            } catch let failure as AIWriter.Failure {
+                problem = failure.message
+            } catch {
+                problem = "AI 沒能寫出更新文字，請再試一次，或直接修改目前的文字。"
+            }
+            // After a stop, another writing may already be running, so change nothing.
+            guard !Task.isCancelled else { return }
+            if let result { draft = DraftWriter.draft(dog: dog, events: newEvents, opening: result) }
+            writingError = problem
+            writing = nil
+        }
+    }
+
+    private func stopWriting() {
+        writing?.cancel()
+        writing = nil
+    }
+
+    /// Videos are read again for more frames, because the review keeps only one.
+    private func media(from photos: [ReviewPhoto]) async -> [AIWriter.Media] {
+        var media: [AIWriter.Media] = []
+        for photo in photos {
+            if Task.isCancelled { break }
+            var images = [photo.image]
+            if photo.duration != nil {
+                let frames = AIWriter.spread(await PhotoLibrary.frames(forID: photo.id), count: AIWriter.framesPerVideo)
+                if !frames.isEmpty { images = frames }
+            }
+            media.append(.init(images: images, isVideo: photo.duration != nil, hasOtherDogs: photo.dogIDs.count > 1))
+        }
+        return media
     }
 
     /// Rover has no public app link; rover.com URLs only open the website.

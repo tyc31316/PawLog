@@ -5,6 +5,9 @@ import Photos
 
 enum PhotoLibrary {
     static let albumName = "狗狗更新"
+    static let toDeleteAlbumName = "待刪除"
+    /// How far back the cleanup screen looks.
+    static let cleanupDays = 60
     static let scanLimit = 80
     /// Videos take much longer to check than photos, so they have their own, smaller limit.
     static let videoScanLimit = 20
@@ -49,6 +52,11 @@ enum PhotoLibrary {
         return await VideoTools.frames(of: video)
     }
 
+    static func frames(forID id: String) async -> [CGImage] {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return [] }
+        return await frames(for: asset)
+    }
+
     static func image(for asset: PHAsset) async -> CGImage? {
         let options = PHImageRequestOptions()
         options.isNetworkAccessAllowed = true
@@ -71,6 +79,41 @@ enum PhotoLibrary {
                 change?.addAssets(assets)
             } else {
                 PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: albumName).addAssets(assets)
+            }
+        }
+    }
+
+    /// Photos and videos from the last cleanupDays days, oldest first, without screenshots and screen recordings.
+    static func cleanupCandidates(now: Date = .now) -> [PHAsset] {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "creationDate > %@ AND (mediaType == %d OR mediaType == %d)",
+                                        now.addingTimeInterval(-Double(cleanupDays) * 86_400) as NSDate,
+                                        PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+        let result = PHAsset.fetchAssets(with: options)
+        return (0..<result.count).map { result.object(at: $0) }
+            .filter { !$0.mediaSubtypes.contains(.photoScreenshot) && !$0.mediaSubtypes.contains(.videoScreenRecording) }
+    }
+
+    /// The photos already in the to-delete album.
+    static func toDeleteIDs() -> Set<String> {
+        guard let album = album(named: toDeleteAlbumName) else { return [] }
+        var ids: Set<String> = []
+        PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in ids.insert(asset.localIdentifier) }
+        return ids
+    }
+
+    /// Only ever adds: photos already in the album stay, and nothing is deleted from the library.
+    static func addToDeleteAlbum(_ ids: [String]) async throws {
+        let existing = toDeleteIDs()
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids.filter { !existing.contains($0) }, options: nil)
+        guard assets.count > 0 else { return }
+        let album = album(named: toDeleteAlbumName)
+        try await PHPhotoLibrary.shared().performChanges {
+            if let album {
+                PHAssetCollectionChangeRequest(for: album)?.addAssets(assets)
+            } else {
+                PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: toDeleteAlbumName).addAssets(assets)
             }
         }
     }

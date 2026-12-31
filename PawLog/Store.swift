@@ -17,6 +17,8 @@ final class Store: ObservableObject {
         var confirmed: [String: Set<UUID>] = [:]
         /// Saved so the question survives if iOS closes the app while Rover is open.
         var pending: PendingUpdate?
+        /// Photos you chose not to clean up, so they are not preselected again. nil in files from older versions.
+        var kept: Set<String>?
         /// nil when iCloud sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
 
@@ -47,6 +49,7 @@ final class Store: ObservableObject {
     var dogs: [Dog] { data.dogs }
     var confirmed: [String: Set<UUID>] { data.confirmed }
     var pending: PendingUpdate? { data.pending }
+    var kept: Set<String> { data.kept ?? [] }
     var cloud: SyncState? { data.cloud }
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("PawLog")) {
@@ -77,6 +80,8 @@ final class Store: ObservableObject {
             oldFiles = Set(data.dogs[i].referenceFiles)
             // The other phone may have sent an update while the edit screen was open; don't overwrite it with the old time.
             dog.lastUpdate = data.dogs[i].lastUpdate
+            // New dates replace an end set by hand.
+            if dog.stayStart != data.dogs[i].stayStart || dog.stayEnd != data.dogs[i].stayEnd { dog.endedAt = nil }
             data.dogs[i] = dog
         } else {
             data.dogs.append(dog)
@@ -127,6 +132,17 @@ final class Store: ObservableObject {
         persist()
     }
 
+    /// Remembers which dogs are in a photo, as chosen by hand.
+    func setTags(_ dogs: Set<UUID>, on photoID: String) {
+        data.confirmed[photoID] = dogs
+        persist()
+    }
+
+    func setKept(_ photos: Set<String>, notKept: Set<String>) {
+        data.kept = kept.union(photos).subtracting(notKept)
+        persist()
+    }
+
     /// Records an update sent without the update screen, as of now.
     func markUpdated(_ dogID: UUID) {
         let previous = dog(dogID)?.lastUpdate, now = Date.now
@@ -145,6 +161,18 @@ final class Store: ObservableObject {
         marks[dogID] = nil
         data.dogs[i].lastUpdate = mark.previous
         self.mark(.update(dogID))
+        persist()
+    }
+
+    /// Ends the stay now. The dates are kept, so it can be resumed.
+    func endStay(_ dogID: UUID) { setEnd(.now, of: dogID) }
+
+    func resumeStay(_ dogID: UUID) { setEnd(nil, of: dogID) }
+
+    private func setEnd(_ date: Date?, of dogID: UUID) {
+        guard let i = data.dogs.firstIndex(where: { $0.id == dogID }) else { return }
+        data.dogs[i].endedAt = date
+        mark(.dog(dogID))
         persist()
     }
 

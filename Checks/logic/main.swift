@@ -35,6 +35,12 @@ check(!dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 4))!, c
 check(dog.isUpcoming(at: cal.date(from: .init(year: 2026, month: 12, day: 31, hour: 23))!, calendar: cal), "a future stay is upcoming")
 check(!dog.isUpcoming(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal) && dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal), "a stay is not upcoming from its first day")
 
+var early = dog
+let noon = cal.date(from: .init(year: 2027, month: 1, day: 2, hour: 12))!
+early.endedAt = noon
+check(early.isStaying(at: noon - 1, calendar: cal) && !early.isStaying(at: noon, calendar: cal) && !early.isUpcoming(at: noon, calendar: cal), "a stay ended by hand stops at that moment")
+check(early.canResume(at: noon, calendar: cal) && !early.canResume(at: noon + 3 * 86_400, calendar: cal) && !dog.canResume(at: noon, calendar: cal), "only a stay ended early can be resumed")
+
 func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {
     CalendarStay(id: "event", title: "", start: cal.date(from: start)!, end: cal.date(from: end)!).dog(named: " Momo ")
 }
@@ -46,8 +52,62 @@ let oldFile = Data(#"{"id":"\#(UUID())","name":"Old","breed":"","careNotes":"","
 check((try? JSONDecoder().decode(Dog.self, from: oldFile))?.name == "Old", "data from before calendar import still loads")
 
 let events = [CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: dog.id, kind: .walk), CareEvent(dogID: a, kind: .medicine)]
-let text = DraftWriter.draft(dog: dog, events: events, language: .english)
+let text = DraftWriter.draft(dog: dog, events: events)
 check(text.contains("Walks: 2") && !text.contains("Medication") && !text.contains("Meals"), "draft omits unlogged events and other dogs")
+check(DraftWriter.draft(dog: dog, events: events, opening: "Hello!") == "Hello!\n\n• Walks: 2", "logged events follow the AI's text")
+check(DraftWriter.draft(dog: dog, events: [], opening: "Hello!") == "Hello!", "the AI's text stands alone without events")
+check(AIWriter.spread([1, 2, 3, 4, 5, 6], count: 3) == [2, 4, 6] && AIWriter.spread([1, 2], count: 3) == [1, 2], "items are spread evenly and keep their order")
+
+var updated = Dog(), late = Dog(), over = Dog()
+updated.lastUpdate = .now; late.lastUpdate = .now - 7200
+over.stayStart = .now - 10 * 86_400; over.stayEnd = .now - 5 * 86_400
+let taken = Date.now - 3600
+func cleanup(_ tags: Set<UUID>, dogs count: Int = 1, clear: Bool = true, confirmed: Bool = false, byHand: Bool = false) -> CleanupGroup {
+    CleanupRules.group(.init(id: "photo", date: taken, dogCount: count, suggestions: tags.map { .init(dogID: $0, isClear: clear) },
+                             tags: tags, isConfirmed: confirmed, isHandTagged: byHand), dogs: [updated, late, over], now: .now)
+}
+check(cleanup([updated.id]) == .ready, "a clear photo of an updated dog can be cleaned up")
+check(cleanup([updated.id, late.id], dogs: 2) == .waiting([late.id]), "a photo waits until every dog in it is updated")
+check(cleanup([over.id]) == .ready, "a dog whose stay is over is not waited for")
+check(cleanup([updated.id], clear: false) == .unsure && cleanup([updated.id], clear: false, confirmed: true) == .ready, "an unclear match needs confirmation once")
+check(cleanup([updated.id], dogs: 2, confirmed: true) == .unsure, "an untagged second dog needs confirmation")
+check(cleanup([updated.id], dogs: 2, clear: false, byHand: true) == .ready, "tags set by hand on the screen are trusted")
+check(cleanup([], byHand: true) == .unsure && cleanup([UUID()]) == .unsure, "a photo without a known dog is never ready")
+check(!CleanupRules.isRelevant(date: taken, possible: [late.id], dogs: [updated, late], now: .now)
+    && CleanupRules.isRelevant(date: taken, possible: [updated.id, late.id], dogs: [updated, late], now: .now), "photos nobody is done with are not examined")
+
+func cacheChecks() async throws {
+let folder = URL.temporaryDirectory.appendingPathComponent("pawlog-cache-\(UUID())")
+let cache = RecognitionCache(folder: folder)
+let photo = "ABC-1/L0/001"
+let findings = Findings(dogCount: 2, frames: [[Data(floats: [1, 0]), Data(floats: [0, 1])]], quality: 0.5, cover: Data([1]))
+check(Data(floats: [0.1, -2, .pi]).floats == [0.1, -2, .pi], "features survive saving exactly")
+check(cache.read(photo, signature: "a") == nil, "an unseen photo has no findings")
+cache.write(findings, for: photo, signature: "a")
+check(RecognitionCache(folder: folder).read(photo, signature: "a") == findings, "findings survive reopening")
+check(cache.read(photo, signature: "b") == nil, "an edited photo is examined again")
+check(cache.ids == [photo], "saved photos are listed by their original ID")
+
+// Reference features are read from the cache too, so no image or model is needed here.
+cache.write(Findings(dogCount: 1, frames: [[Data(floats: [1, 0])]]), for: "ref-a.jpg", signature: "")
+cache.write(Findings(dogCount: 1, frames: [[Data(floats: [0, 1])]]), for: "ref-b.jpg", signature: "")
+let matcher = PhotoMatcher(cache: cache)
+let refA = folder.appendingPathComponent("ref-a.jpg"), refB = folder.appendingPathComponent("ref-b.jpg")
+_ = try await matcher.loadReferences([a: [refA]])
+let first = await matcher.identify(findings, candidates: [a, b])
+_ = try await matcher.loadReferences([a: [refA], b: [refB]])
+let both = await matcher.identify(findings, candidates: [a, b]), onlyB = await matcher.identify(findings, candidates: [b])
+check(first.map(\.dogID) == [a], "saved findings match the dogs known at the time")
+check(Set(both.map(\.dogID)) == [a, b] && both.allSatisfy(\.isClear), "a dog added later is recognized from saved findings")
+check(onlyB.map(\.dogID) == [b], "only dogs staying at the time are suggested")
+
+try Data("broken".utf8).write(to: folder.appendingPathComponent("ABC-1_L0_001"))
+check(cache.read(photo, signature: "a") == nil, "a corrupt file only means examining the photo again")
+cache.remove([photo])
+check(!cache.ids.contains(photo), "removed photos are forgotten")
+try FileManager.default.removeItem(at: folder)
+}
+try await cacheChecks()
 
 @MainActor func storeChecks() throws {
 let folder = URL.temporaryDirectory.appendingPathComponent("pawlog-\(UUID())")
@@ -60,6 +120,10 @@ let again = Store(folder: folder)
 check(again.dog(dog.id)?.lastUpdate == t && again.events(for: dog.id).count == 1 && again.confirmed["photo"] == [dog.id], "data survives reopening")
 again.add(CareEvent(dogID: dog.id, kind: .meal, date: t + 60))
 check(again.events(for: dog.id, since: again.dog(dog.id)?.lastUpdate).contains { $0.date == t + 60 }, "events logged while preparing an update are kept for next time")
+again.setKept(["x", "y"], notKept: []); again.setKept([], notKept: ["y"]); again.setTags([a], on: "tagged")
+let cleaned = Store(folder: folder)
+check(cleaned.kept == ["x"] && cleaned.confirmed["tagged"] == [a], "photos left out of cleanup and tags set there are remembered")
+again.setTags([dog.id], on: "tagged")
 again.setPending(.init(dogID: dog.id, assignments: ["new": [dog.id]], date: t + 120))
 let reopened = Store(folder: folder)
 check(reopened.pending == again.pending && reopened.dog(dog.id)?.lastUpdate == t, "an unconfirmed update survives reopening and is not recorded yet")
@@ -84,6 +148,14 @@ check(again.dog(fresh.id)?.lastUpdate == before && Store(folder: folder).dog(fre
 again.markUpdated(fresh.id)
 again.finishUpdate(dogID: fresh.id, assignments: [:], at: .now + 1)
 check(!again.canUndoMark(fresh.id), "a newer update can't be undone by an old mark")
+again.endStay(fresh.id)
+check(!again.dog(fresh.id)!.isStaying(at: .now) && !Store(folder: folder).dog(fresh.id)!.isStaying(at: .now), "ending a stay is saved")
+var renamed = again.dog(fresh.id)!; renamed.name = "New"; again.save(renamed)
+check(again.dog(fresh.id)?.endedAt != nil, "editing other details keeps the stay ended")
+renamed.stayEnd += 86_400; again.save(renamed)
+check(again.dog(fresh.id)?.endedAt == nil, "new dates replace an end set by hand")
+again.endStay(fresh.id); again.resumeStay(fresh.id)
+check(again.dog(fresh.id)!.isStaying(at: .now), "an ended stay can be resumed")
 again.delete(again.dog(dog.id)!)
 check(again.pending == nil, "deleting a dog drops its unconfirmed update")
 check(again.confirmed.isEmpty && !FileManager.default.fileExists(atPath: again.referenceURL(ref).path), "deleting removes photos and assignments")
@@ -106,6 +178,9 @@ check(center.asked == 0, "no permission request without dogs")
 var staying = Dog(); staying.lastUpdate = .now
 await Reminders.reschedule([staying], center: center)
 check(center.pending == [staying.id.uuidString], "a staying dog gets a reminder")
+var goneHome = staying; goneHome.endedAt = .now
+await Reminders.reschedule([goneHome], center: center)
+check(center.pending.isEmpty, "a stay ended by hand gets no reminder")
 await Reminders.reschedule([], center: center)
 check(center.pending.isEmpty, "deleting the last dog clears reminders")
 exit(failed == 0 ? 0 : 1)
