@@ -47,7 +47,7 @@ struct DogListView: View {
                     }
                 }
             }
-            .navigationTitle("狗狗日誌")
+            .navigationTitle("歐拉上班日誌")
             .navigationDestination(for: UUID.self) { DogDetailView(dogID: $0) }
             .refreshable { await sync.syncNow() }
             .toolbar {

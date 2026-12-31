@@ -1,4 +1,4 @@
-# PawLog (狗狗日誌)
+# PawLog (歐拉上班日誌)
 
 A standalone prototype for iOS 18+; it does not connect to Rover. Requires Xcode 16 or later. The app's interface is in Chinese.
 

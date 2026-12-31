@@ -15,7 +15,7 @@ final class CleanupModel: ObservableObject {
     func scan(store: Store) async {
         let status = await PhotoLibrary.requestAccess()
         guard status == .authorized || status == .limited else {
-            phase = .failed("沒有照片權限。請到「設定」裡的「狗狗日誌」開啟照片存取。")
+            phase = .failed("沒有照片權限。請到「設定」裡的「歐拉上班日誌」開啟照片存取。")
             return
         }
         if status == .limited { warnings.append("目前只能看到你允許的部分照片。") }

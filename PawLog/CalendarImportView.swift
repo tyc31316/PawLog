@@ -21,7 +21,7 @@ struct CalendarImportView: View {
                 case .loading: ProgressView()
                 case .denied:
                     ContentUnavailableView("無法讀取行事曆", systemImage: "calendar.badge.exclamationmark",
-                                           description: Text("請到「設定」裡的「狗狗日誌」，把行事曆改成完整取用。"))
+                                           description: Text("請到「設定」裡的「歐拉上班日誌」，把行事曆改成完整取用。"))
                 case .ready: list
                 }
             }

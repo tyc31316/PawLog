@@ -82,7 +82,7 @@ final class CloudSync: ObservableObject {
                 result = try await database.record(for: id) as? CKShare
             } catch let error as CKError where error.code == .unknownItem && !isGuest {
                 let share = CKShare(recordZoneID: zoneID)
-                share[CKShare.SystemFieldKey.title] = "狗狗日誌"
+                share[CKShare.SystemFieldKey.title] = "歐拉上班日誌"
                 share.publicPermission = .none
                 result = try await database.save(share) as? CKShare
             }
@@ -125,7 +125,7 @@ final class CloudSync: ObservableObject {
 
     static func describe(_ error: Error) -> String {
         switch (error as? CKError)?.code {
-        case .notAuthenticated: "請先到「設定」登入 iCloud，並允許「狗狗日誌」使用 iCloud。"
+        case .notAuthenticated: "請先到「設定」登入 iCloud，並允許「歐拉上班日誌」使用 iCloud。"
         case .networkUnavailable, .networkFailure: "目前沒有網路，連上後會自動同步。"
         case .quotaExceeded: "iCloud 空間不足（共用資料算在邀請人的空間裡）。"
         case .permissionFailure: "沒有修改共用資料的權限，請邀請人重新確認權限。"
