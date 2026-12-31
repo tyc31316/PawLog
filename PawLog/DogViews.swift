@@ -6,6 +6,7 @@ struct DogListView: View {
     @State private var adding = false
     @State private var importing = false
     @State private var syncing = false
+    @State private var cleaning = false
     @State private var askingIfSent = false
     @EnvironmentObject private var sync: CloudSync
 
@@ -55,6 +56,11 @@ struct DogListView: View {
                         Button("同步", systemImage: sync.problem == nil ? "icloud" : "exclamationmark.icloud") { syncing = true }
                     }
                 }
+                if !store.dogs.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("整理照片", systemImage: "photo.stack") { cleaning = true }
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button("從行事曆加入", systemImage: "calendar.badge.plus") { importing = true }
                 }
@@ -64,6 +70,7 @@ struct DogListView: View {
             }
             .sheet(isPresented: $adding) { DogEditView(dog: Dog()) }
             .sheet(isPresented: $importing) { CalendarImportView() }
+            .sheet(isPresented: $cleaning) { CleanupView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
         // The update screen asks when you come back from Rover. An update still pending at launch means iOS closed the app meanwhile.

@@ -17,6 +17,8 @@ final class Store: ObservableObject {
         var confirmed: [String: Set<UUID>] = [:]
         /// Saved so the question survives if iOS closes the app while Rover is open.
         var pending: PendingUpdate?
+        /// Photos you chose not to clean up, so they are not preselected again. nil in files from older versions.
+        var kept: Set<String>?
         /// nil when iCloud sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
 
@@ -47,6 +49,7 @@ final class Store: ObservableObject {
     var dogs: [Dog] { data.dogs }
     var confirmed: [String: Set<UUID>] { data.confirmed }
     var pending: PendingUpdate? { data.pending }
+    var kept: Set<String> { data.kept ?? [] }
     var cloud: SyncState? { data.cloud }
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("PawLog")) {
@@ -124,6 +127,17 @@ final class Store: ObservableObject {
             data.dogs[i].lastUpdate = date
             mark(.update(dogID), modified: date)
         }
+        persist()
+    }
+
+    /// Remembers which dogs are in a photo, as chosen by hand.
+    func setTags(_ dogs: Set<UUID>, on photoID: String) {
+        data.confirmed[photoID] = dogs
+        persist()
+    }
+
+    func setKept(_ photos: Set<String>, notKept: Set<String>) {
+        data.kept = kept.union(photos).subtracting(notKept)
         persist()
     }
 

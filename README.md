@@ -34,11 +34,23 @@ Tap the calendar button to add dogs from Apple Calendar: choose events from the 
 
 Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used.
 
+The update text is written in English by Apple's on-device model from the selected photos and videos (at most 5, with 3 frames per video); nothing is sent to a server. Logged events are not given to the AI but listed below its text exactly as recorded. This needs iOS 27 and an iPhone with Apple Intelligence turned on; otherwise the update starts from a fixed template. After changing the selection, tap 「用 AI 重寫」 (Rewrite with AI), which replaces the current text. The simulator uses the Mac's model, so writing from photos fails there if the Mac's macOS is older than 27.
+
 On the update screen, one button copies the text, puts the selected photos and videos in the 「狗狗更新」 (Dog updates) album, and opens Rover. The album's previous contents are replaced; nothing is deleted from the library. If the album can't be filled, the app asks before opening Rover.
 
 When you come back to the app, it asks whether the update was sent. 「傳了」 (Sent) records the update and restarts the reminder timer. 「還沒」 (Not yet) keeps the update screen open, and the app asks again the next time you return. Closing the update screen without confirming records nothing. If iOS closed the app while you were in Rover, it asks once at the next launch.
 
 To record an update without the update screen, tap 「標記已更新」 (Mark as updated) on the dog's page, or swipe right on a dog under 「照顧中」 (Staying) on the home screen. It uses the current time, so earlier photos and events are left out of the next update. For 5 minutes, 「復原標記」 (Undo mark) takes its place and restores the previous update time; closing the app ends this early.
+
+Each photo and video is examined only once. What was found is saved on this phone, one small file per photo, and reused for every dog and on the cleanup screen. The dogs' features are saved rather than their names, so adding a dog or changing reference photos only repeats the quick comparison. Edited photos are examined again, and files of deleted photos are removed. After changing the model or how photos are examined, increase `RecognitionCache.version`.
+
+To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into three groups:
+
+- 「可以整理」 (Ready): the dogs are recognized clearly or were confirmed before, and every one of them was updated after the photo was taken or has ended its stay. These are preselected, except favorites and photos you left out last time.
+- 「需要確認」 (Needs a look): it is unclear which dog it is, or there are more dogs than tags.
+- 「還在等」 (Waiting): a dog in the photo still needs an update. These can't be selected.
+
+The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.
 
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.
