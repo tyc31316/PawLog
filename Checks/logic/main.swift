@@ -166,6 +166,36 @@ try FileManager.default.removeItem(at: folder)
 }
 try storeChecks()
 
+var gregorian = Calendar(identifier: .gregorian)
+gregorian.timeZone = TimeZone(identifier: "Asia/Taipei")!
+gregorian.firstWeekday = 1
+func day(_ month: Int, _ day: Int, _ hour: Int = 0) -> Date { gregorian.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour))! }
+func stay(_ start: Date, _ end: Date, ended: Date? = nil) -> Dog {
+    var dog = Dog(); dog.stayStart = start; dog.stayEnd = end; dog.endedAt = ended; return dog
+}
+let january = StayCalendar.weeks(of: day(1, 15), calendar: gregorian)
+check(january.count == 6 && january.allSatisfy { $0.count == 7 } && january[0][0] == gregorian.date(byAdding: .day, value: -5, to: day(1, 1)) && january[5][0] == day(1, 31), "a month is covered by whole weeks")
+let long = stay(day(1, 5, 15), day(1, 12, 9)), short = stay(day(1, 6), day(1, 7)), later = stay(day(1, 8), day(1, 9))
+let endedEarly = stay(day(1, 5), day(1, 12), ended: day(1, 7, 10))
+check(StayCalendar.dogs([long], on: day(1, 5), calendar: gregorian) == [long] && StayCalendar.dogs([long], on: day(1, 12, 20), calendar: gregorian) == [long]
+      && StayCalendar.dogs([long], on: day(1, 13), calendar: gregorian).isEmpty, "arrival and departure days count in full")
+check(StayCalendar.dogs([endedEarly], on: day(1, 7), calendar: gregorian) == [endedEarly] && StayCalendar.dogs([endedEarly], on: day(1, 8), calendar: gregorian).isEmpty, "an early end shortens the stay on the calendar")
+let firstBars = StayCalendar.bars([later, short, long], week: january[1], calendar: gregorian)
+check(firstBars == [.init(dogID: long.id, columns: 2...6, lane: 0, isStart: true, isEnd: false),
+                    .init(dogID: short.id, columns: 3...4, lane: 1, isStart: true, isEnd: true),
+                    .init(dogID: later.id, columns: 5...6, lane: 1, isStart: true, isEnd: true)], "overlapping stays get their own lane and free lanes are reused")
+check(StayCalendar.bars([short, long], week: january[2], calendar: gregorian) == [.init(dogID: long.id, columns: 0...2, lane: 0, isStart: false, isEnd: true)], "a stay continues in the next week")
+
+let through = (0..<3).map { _ in stay(day(1, 1), day(1, 31)) }
+let changing = (0..<5).map { _ in stay(day(1, 5), day(1, 12)) }
+let quietWeek = StayCalendar.bars(through + [long, short], week: january[1], calendar: gregorian)
+check(quietWeek.prefix(2).map(\.dogID) == [long.id, short.id] && quietWeek.prefix(2).map(\.lane) == [0, 1]
+      && StayCalendar.shownLanes(quietWeek, maxLines: 4) == 3, "dogs arriving or leaving are shown before dogs staying all week")
+let busyWeek = StayCalendar.bars(through + changing, week: january[1], calendar: gregorian)
+check(StayCalendar.shownLanes(busyWeek, maxLines: 4) == 5 && busyWeek.filter { $0.lane >= 5 }.allSatisfy { !$0.isChange }, "a busy week grows rather than hiding an arrival")
+check(StayCalendar.shownLanes(StayCalendar.bars(through + [long], week: january[1], calendar: gregorian), maxLines: 4) == 4
+      && StayCalendar.shownLanes([], maxLines: 4) == 0, "everything is shown when it fits")
+
 final class FakeCenter: ReminderCenter {
     var pending: [String] = [], asked = 0
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { asked += 1; return true }

@@ -9,7 +9,10 @@ struct PawLogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            DogListView()
+            TabView {
+                Tab("狗狗", systemImage: "pawprint.fill") { DogListView() }
+                Tab("行事曆", systemImage: "calendar") { StayCalendarView() }
+            }
                 .environmentObject(store)
                 .environmentObject(sync)
                 .task(id: store.dogs) {

@@ -32,6 +32,8 @@ Builds installed from Xcode use the development environment and TestFlight uses 
 
 Tap the calendar button to add dogs from Apple Calendar: choose events from the next 180 days, edit the names, and add photos later. The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
 
+The 「行事曆」 (Calendar) tab shows a month with a bar for each dog's stay. Tap a day to list its dogs and see who arrives or leaves; swipe or use the arrows to change months. A stay ended early stops on the day you ended it. When a week is too full, dogs staying the whole week are counted as "+n"; dogs arriving or leaving that week are always shown. It shows the dogs in this app, not other Apple Calendar events.
+
 Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used.
 
 The update text is written in English by Apple's on-device model from the selected photos and videos (at most 5, with 3 frames per video); nothing is sent to a server. Logged events are not given to the AI but listed below its text exactly as recorded. This needs iOS 27 and an iPhone with Apple Intelligence turned on; otherwise the update starts from a fixed template. After changing the selection, tap 「用 AI 重寫」 (Rewrite with AI), which replaces the current text. The simulator uses the Mac's model, so writing from photos fails there if the Mac's macOS is older than 27.
