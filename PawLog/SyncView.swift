@@ -80,7 +80,7 @@ private struct ShareSheet: UIViewControllerRepresentable {
         let sync: CloudSync
         init(sync: CloudSync) { self.sync = sync }
 
-        func itemTitle(for controller: UICloudSharingController) -> String? { "歐拉上班日誌" }
+        func itemTitle(for controller: UICloudSharingController) -> String? { "歐拉要上班" }
         func cloudSharingController(_ controller: UICloudSharingController, failedToSaveShareWithError error: Error) {}
         func cloudSharingControllerDidStopSharing(_ controller: UICloudSharingController) {
             // After the owner stops sharing, their own data keeps syncing as usual.
