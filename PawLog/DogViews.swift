@@ -13,22 +13,29 @@ struct DogListView: View {
     var body: some View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                let staying = store.dogs.filter { $0.isStaying(at: context.date) }
+                // context.date can be up to a minute old, so a stay ended just now would still look active.
+                let now = max(context.date, .now)
+                let staying = store.dogs.filter { $0.isStaying(at: now) }
                     .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
-                let upcoming = store.dogs.filter { $0.isUpcoming(at: context.date) }
+                let upcoming = store.dogs.filter { $0.isUpcoming(at: now) }
                     .sorted { $0.stayStart < $1.stayStart }
-                let ended = store.dogs.filter { !$0.isStaying(at: context.date) && !$0.isUpcoming(at: context.date) }
+                let ended = store.dogs.filter { !$0.isStaying(at: now) && !$0.isUpcoming(at: now) }
                 List {
                     if !staying.isEmpty {
                         Section("照顧中") {
                             ForEach(staying) { dog in
+                                let canUndo = store.canUndoMark(dog.id, now: now)
                                 row(dog, now: context.date)
-                                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                        if store.canUndoMark(dog.id, now: max(context.date, .now)) {
+                                    // A full swipe marks the update but never undoes it, so swiping twice does no harm.
+                                    .swipeActions(edge: .leading, allowsFullSwipe: !canUndo) {
+                                        if canUndo {
                                             Button("復原標記", systemImage: "arrow.uturn.backward") { store.undoMark(dog.id) }.tint(.orange)
                                         } else {
                                             Button("標記已更新", systemImage: "checkmark") { store.markUpdated(dog.id) }.tint(.green)
                                         }
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        Button("結束", systemImage: "house") { withAnimation { store.endStay(dog.id) } }.tint(.red)
                                     }
                             }
                         }
@@ -37,7 +44,16 @@ struct DogListView: View {
                         Section("即將到來") { ForEach(upcoming) { row($0, now: nil, upcoming: true) } }
                     }
                     if !ended.isEmpty {
-                        Section("已結束") { ForEach(ended) { row($0, now: nil) } }
+                        Section("已結束") {
+                            ForEach(ended) { dog in
+                                row(dog, now: nil)
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        if dog.canResume(at: now) {
+                                            Button("恢復照顧", systemImage: "arrow.uturn.backward") { withAnimation { store.resumeStay(dog.id) } }.tint(.orange)
+                                        }
+                                    }
+                            }
+                        }
                     }
                 }
                 .overlay {

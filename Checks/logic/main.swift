@@ -35,6 +35,12 @@ check(!dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 4))!, c
 check(dog.isUpcoming(at: cal.date(from: .init(year: 2026, month: 12, day: 31, hour: 23))!, calendar: cal), "a future stay is upcoming")
 check(!dog.isUpcoming(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal) && dog.isStaying(at: cal.date(from: .init(year: 2027, month: 1, day: 1))!, calendar: cal), "a stay is not upcoming from its first day")
 
+var early = dog
+let noon = cal.date(from: .init(year: 2027, month: 1, day: 2, hour: 12))!
+early.endedAt = noon
+check(early.isStaying(at: noon - 1, calendar: cal) && !early.isStaying(at: noon, calendar: cal) && !early.isUpcoming(at: noon, calendar: cal), "a stay ended by hand stops at that moment")
+check(early.canResume(at: noon, calendar: cal) && !early.canResume(at: noon + 3 * 86_400, calendar: cal) && !dog.canResume(at: noon, calendar: cal), "only a stay ended early can be resumed")
+
 func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {
     CalendarStay(id: "event", title: "", start: cal.date(from: start)!, end: cal.date(from: end)!).dog(named: " Momo ")
 }
@@ -142,6 +148,14 @@ check(again.dog(fresh.id)?.lastUpdate == before && Store(folder: folder).dog(fre
 again.markUpdated(fresh.id)
 again.finishUpdate(dogID: fresh.id, assignments: [:], at: .now + 1)
 check(!again.canUndoMark(fresh.id), "a newer update can't be undone by an old mark")
+again.endStay(fresh.id)
+check(!again.dog(fresh.id)!.isStaying(at: .now) && !Store(folder: folder).dog(fresh.id)!.isStaying(at: .now), "ending a stay is saved")
+var renamed = again.dog(fresh.id)!; renamed.name = "New"; again.save(renamed)
+check(again.dog(fresh.id)?.endedAt != nil, "editing other details keeps the stay ended")
+renamed.stayEnd += 86_400; again.save(renamed)
+check(again.dog(fresh.id)?.endedAt == nil, "new dates replace an end set by hand")
+again.endStay(fresh.id); again.resumeStay(fresh.id)
+check(again.dog(fresh.id)!.isStaying(at: .now), "an ended stay can be resumed")
 again.delete(again.dog(dog.id)!)
 check(again.pending == nil, "deleting a dog drops its unconfirmed update")
 check(again.confirmed.isEmpty && !FileManager.default.fileExists(atPath: again.referenceURL(ref).path), "deleting removes photos and assignments")
@@ -164,6 +178,9 @@ check(center.asked == 0, "no permission request without dogs")
 var staying = Dog(); staying.lastUpdate = .now
 await Reminders.reschedule([staying], center: center)
 check(center.pending == [staying.id.uuidString], "a staying dog gets a reminder")
+var goneHome = staying; goneHome.endedAt = .now
+await Reminders.reschedule([goneHome], center: center)
+check(center.pending.isEmpty, "a stay ended by hand gets no reminder")
 await Reminders.reschedule([], center: center)
 check(center.pending.isEmpty, "deleting the last dog clears reminders")
 exit(failed == 0 ? 0 : 1)

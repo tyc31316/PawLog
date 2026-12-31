@@ -80,6 +80,8 @@ final class Store: ObservableObject {
             oldFiles = Set(data.dogs[i].referenceFiles)
             // The other phone may have sent an update while the edit screen was open; don't overwrite it with the old time.
             dog.lastUpdate = data.dogs[i].lastUpdate
+            // New dates replace an end set by hand.
+            if dog.stayStart != data.dogs[i].stayStart || dog.stayEnd != data.dogs[i].stayEnd { dog.endedAt = nil }
             data.dogs[i] = dog
         } else {
             data.dogs.append(dog)
@@ -159,6 +161,18 @@ final class Store: ObservableObject {
         marks[dogID] = nil
         data.dogs[i].lastUpdate = mark.previous
         self.mark(.update(dogID))
+        persist()
+    }
+
+    /// Ends the stay now. The dates are kept, so it can be resumed.
+    func endStay(_ dogID: UUID) { setEnd(.now, of: dogID) }
+
+    func resumeStay(_ dogID: UUID) { setEnd(nil, of: dogID) }
+
+    private func setEnd(_ date: Date?, of dogID: UUID) {
+        guard let i = data.dogs.firstIndex(where: { $0.id == dogID }) else { return }
+        data.dogs[i].endedAt = date
+        mark(.dog(dogID))
         persist()
     }
 

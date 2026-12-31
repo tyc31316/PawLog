@@ -13,9 +13,21 @@ struct Dog: Identifiable, Codable, Hashable {
     var referenceFiles: [String] = []
     /// The calendar event this dog was added from; nil if added by hand. Files from older versions don't have this field.
     var calendarEventID: String?
+    /// When you ended the stay by hand, before stayEnd; nil otherwise. Files from older versions don't have this field.
+    var endedAt: Date?
 
-    /// Whether the date falls within the stay (the whole end day counts).
+    /// Whether the date falls within the stay (the whole end day counts, unless you ended the stay earlier).
     func isStaying(at date: Date, calendar: Calendar = .current) -> Bool {
+        if let endedAt, date >= endedAt { return false }
+        return isPlanned(at: date, calendar: calendar)
+    }
+
+    /// Whether the stay would still be going on if you hadn't ended it by hand.
+    func canResume(at date: Date, calendar: Calendar = .current) -> Bool {
+        endedAt != nil && isPlanned(at: date, calendar: calendar)
+    }
+
+    private func isPlanned(at date: Date, calendar: Calendar) -> Bool {
         let start = calendar.startOfDay(for: stayStart)
         let lastDay = calendar.startOfDay(for: stayEnd)
         guard let end = calendar.date(byAdding: .day, value: 1, to: lastDay) else { return false }
