@@ -303,7 +303,7 @@ struct ReviewView: View {
         return photo.dogIDs.contains(dog.id) && !photo.isClear && !photo.isConfirmed ? "\(names)？" : names
     }
 
-    private var newEvents: [CareEvent] { store.events(for: dog.id, since: dog.lastUpdate ?? dog.stayStart) }
+    private var newEvents: [CareEvent] { store.events(for: dog.id, since: dog.lastUpdate ?? dog.firstMoment) }
 
     /// Replaces the draft with one written from the selected photos and videos. If that fails, the draft stays as it is.
     private func startWriting() {

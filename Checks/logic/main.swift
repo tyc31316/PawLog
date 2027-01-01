@@ -230,12 +230,12 @@ check(months.lowerBound == day(1, 1) && gregorian.dateComponents([.year, .month,
 // 2027-01-04 is a Monday.
 var weekly = stay(day(1, 4, 9), day(1, 4)); weekly.weekdays = [2, 4, 5]; weekly.updateIntervalHours = 6
 func weeklyDays(_ dog: Dog, _ week: Int) -> [ClosedRange<Int>] { StayCalendar.bars([dog], week: january[week], calendar: gregorian).map(\.columns) }
-check(weeklyDays(weekly, 0).isEmpty && weeklyDays(weekly, 1) == [1...1, 3...4] && weeklyDays(weekly, 4) == [1...1, 3...4], "a weekly dog has a bar for each run of days, from its first day on")
-check(Set(StayCalendar.bars([weekly], week: january[1], calendar: gregorian).map(\.id)).count == 2, "bars of one dog have different IDs")
+check(weeklyDays(weekly, 0).isEmpty && weeklyDays(weekly, 1) == [1...1, 3...3, 4...4] && weeklyDays(weekly, 4) == [1...1, 3...3, 4...4], "a weekly dog has a bar for each day, from its first day on")
+check(Set(StayCalendar.bars([weekly], week: january[1], calendar: gregorian).map(\.id)).count == 3, "bars of one dog have different IDs")
 let yearAhead = gregorian.date(byAdding: .day, value: 364, to: day(1, 4))!
 check(StayCalendar.dogs([weekly], on: yearAhead, calendar: gregorian) == [weekly], "a weekly dog is still marked a year later")
 var everyDay = weekly; everyDay.weekdays = Set(1...7)
-check(StayCalendar.bars([everyDay], week: january[2], calendar: gregorian) == [.init(dogID: everyDay.id, columns: 0...6, lane: 0, isStart: false, isEnd: false)], "a dog that comes every day has one bar")
+check(StayCalendar.bars([everyDay], week: january[2], calendar: gregorian) == (0...6).map { .init(dogID: everyDay.id, columns: $0...$0, lane: 0, isStart: true, isEnd: true) }, "a dog that comes every day still goes home each day")
 let weekdayFill = stay(day(1, 5), day(1, 5))
 check(StayCalendar.bars([weekly, weekdayFill], week: january[1], calendar: gregorian).allSatisfy { $0.lane == 0 }, "the days between visits are free for other dogs")
 var stopping = weekly; stopping.weeklyEnd = day(1, 11, 9)
@@ -253,9 +253,11 @@ var lately = weekly; lately.lastUpdate = day(1, 4, 12)
 check(lately.nextUpdateDue(at: day(1, 4, 13), calendar: gregorian) == day(1, 4, 18) && lately.nextUpdateDue(at: day(1, 6, 10), calendar: gregorian) == day(1, 6, 15), "the days between visits don't make an update overdue")
 lately.lastUpdate = day(1, 6, 20)
 check(lately.reminderTimes(now: day(1, 6, 21), calendar: gregorian).first == day(1, 7, 15), "no reminder at night after a visit")
-check(weekly.hasLeft(since: day(1, 4, 12), now: day(1, 6, 10), calendar: gregorian) && !weekly.hasLeft(since: day(1, 6, 12), now: day(1, 7, 10), calendar: gregorian)
-      && weekly.hasLeft(since: day(1, 7, 12), now: day(1, 8), calendar: gregorian), "photos wait for an update until the weekly visit is over")
-check((try? JSONDecoder().decode(Dog.self, from: JSONEncoder().encode(stopping))) == stopping && (try? JSONDecoder().decode(Dog.self, from: oldFile))?.isWeekly == false, "weekly days are saved, and dogs from older versions have none")
+check(weekly.hasLeft(since: day(1, 4, 12), now: day(1, 6, 10), calendar: gregorian) && weekly.hasLeft(since: day(1, 6, 12), now: day(1, 7, 10), calendar: gregorian)
+      && !weekly.hasLeft(since: day(1, 7, 8), now: day(1, 7, 10), calendar: gregorian)
+      && weekly.hasLeft(since: day(1, 7, 12), now: day(1, 8), calendar: gregorian), "photos wait for an update until the day of the weekly visit is over")
+var afternoon = weekly; afternoon.stayStart = day(1, 4, 14)
+check(afternoon.reminderTimes(now: day(1, 4, 8), calendar: gregorian) == weekly.reminderTimes(now: day(1, 4, 8), calendar: gregorian) && afternoon.isStaying(at: day(1, 4, 8), calendar: gregorian), "an arrival time saved by an older version is ignored")
 
 final class FakeCenter: ReminderCenter {
     var pending: [String] = [], asked = 0

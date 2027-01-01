@@ -64,7 +64,7 @@ enum StayCalendar {
         return sorted(dogs.filter { $0.isOnCalendar(day, calendar: calendar) }, calendar: calendar)
     }
 
-    /// A bar for each run of days a dog is here during the week, placed so that bars on the same lane never overlap.
+    /// A bar for each run of days a dog is here during the week, or for each visit of a weekly dog, placed so that bars on the same lane never overlap.
     static func bars(_ dogs: [Dog], week: [Date], calendar: Calendar = .current) -> [Bar] {
         guard let first = week.first, let last = week.last,
               let before = calendar.date(byAdding: .day, value: -1, to: first),
@@ -76,10 +76,11 @@ enum StayCalendar {
             while column < here.count {
                 guard here[column] else { column += 1; continue }
                 let start = column
-                while column < here.count, here[column] { column += 1 }
+                // A weekly dog goes home every day, so its days are never joined.
+                repeat { column += 1 } while !dog.isWeekly && column < here.count && here[column]
                 bars.append((order, Bar(dogID: dog.id, columns: start...(column - 1), lane: 0,
-                                        isStart: start > 0 || !dog.isOnCalendar(before, calendar: calendar),
-                                        isEnd: column < here.count || !dog.isOnCalendar(after, calendar: calendar))))
+                                        isStart: dog.isWeekly || start > 0 || !dog.isOnCalendar(before, calendar: calendar),
+                                        isEnd: dog.isWeekly || column < here.count || !dog.isOnCalendar(after, calendar: calendar))))
             }
         }
         var lastColumns: [Int] = []

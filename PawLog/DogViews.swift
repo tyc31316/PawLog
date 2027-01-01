@@ -354,7 +354,6 @@ struct DogEditView: View {
                         if dog.isWeekly {
                             weekdayPicker
                             DatePicker("從哪天開始", selection: $dog.stayStart, displayedComponents: .date)
-                            DatePicker("幾點來", selection: $dog.stayStart, displayedComponents: .hourAndMinute)
                             Toggle("設定最後一天", isOn: hasWeeklyEnd.animation())
                             if dog.weeklyEnd != nil {
                                 DatePicker("最後一天", selection: Binding(get: { dog.weeklyEnd ?? dog.stayStart }, set: { dog.weeklyEnd = $0 }),
@@ -368,7 +367,7 @@ struct DogEditView: View {
                     }
                 } header: { Text("基本資料") } footer: {
                     if dog.isMine { Text("沒有寄養日期，也不會提醒更新。照片隨時都會認牠，整理照片時不會放進待刪除。") }
-                    else if dog.isWeekly { Text("會標在行事曆上未來一年的這幾天。以後不來了，就設定最後一天。") }
+                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。以後不來了，就設定最後一天。") }
                 }
                 Section {
                     if !dog.referenceFiles.isEmpty {
@@ -435,13 +434,8 @@ struct DogEditView: View {
         Binding {
             dog.weekdays != nil
         } set: { on in
-            let calendar = Calendar.current
-            dog.weekdays = on ? [calendar.component(.weekday, from: dog.stayStart)] : nil
+            dog.weekdays = on ? [Calendar.current.component(.weekday, from: dog.stayStart)] : nil
             dog.weeklyEnd = nil
-            // A start without a time would make the first update due early in the morning.
-            if on, dog.stayStart == calendar.startOfDay(for: dog.stayStart) {
-                dog.stayStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dog.stayStart) ?? dog.stayStart
-            }
         }
     }
 

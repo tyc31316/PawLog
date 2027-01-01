@@ -21,7 +21,7 @@ struct Dog: Identifiable, Codable, Hashable {
     /// true for your own dog; use isMine to read it. Files from older versions don't have this field.
     var own: Bool?
     /// The days of the week the dog comes on, 1 for Sunday to 7 for Saturday; nil for a single stay.
-    /// It then comes on those days from stayStart on, at that time of day, and stayEnd means nothing. Files from older versions don't have this field.
+    /// It then comes on those days from the day of stayStart on and goes home the same day; stayEnd means nothing. Files from older versions don't have this field.
     var weekdays: Set<Int>?
     /// The last day a weekly dog may come; nil if it keeps coming. Files from older versions don't have this field.
     var weeklyEnd: Date?
@@ -78,22 +78,15 @@ struct Dog: Identifiable, Codable, Hashable {
         return (0..<7).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: first) }.first { comes(on: $0, calendar: calendar) }
     }
 
-    /// Whether the dog has gone home since that time. Weekly visits on consecutive days count as one, because the dog may stay overnight.
+    /// Whether the dog has gone home since that time. A weekly dog goes home at the end of each day.
     func hasLeft(since date: Date, now: Date, calendar: Calendar = .current) -> Bool {
         guard isWeekly else { return !isStaying(at: now, calendar: calendar) && !isUpcoming(at: now, calendar: calendar) }
-        guard isStaying(at: now, calendar: calendar) else { return true }
-        var day = calendar.startOfDay(for: now)
-        while day > date {
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { return false }
-            if !comes(on: previous, calendar: calendar) { return true }
-            day = previous
-        }
-        return false
+        return !isStaying(at: now, calendar: calendar) || date < calendar.startOfDay(for: now)
     }
 
     /// When the dog arrives next, for sorting dogs that are not here yet.
     func nextArrival(after date: Date, calendar: Calendar = .current) -> Date {
-        nextVisit(after: date, calendar: calendar).map { arrival(on: $0, calendar: calendar) } ?? stayStart
+        nextVisit(after: date, calendar: calendar) ?? stayStart
     }
 
     /// Whether the stay has not begun yet. A weekly dog is upcoming between its visits.
@@ -117,9 +110,12 @@ struct Dog: Identifiable, Codable, Hashable {
         return start == end ? start : "\(start) – \(end)"
     }
 
+    /// When the stay begins. Versions that asked for a weekly dog's arrival time saved it in stayStart, so only the day counts there.
+    var firstMoment: Date { isWeekly ? Calendar.current.startOfDay(for: stayStart) : stayStart }
+
     /// Photos on this phone taken after this are offered for the next update. The first one looks back a day at most.
     func photosSince(now: Date = .now) -> Date {
-        ownUpdate ?? max(stayStart, now.addingTimeInterval(-86_400))
+        ownUpdate ?? max(firstMoment, now.addingTimeInterval(-86_400))
     }
 
     /// Monday to Sunday.
@@ -128,12 +124,12 @@ struct Dog: Identifiable, Codable, Hashable {
 
     var nextUpdateDue: Date { nextUpdateDue(at: .now) }
 
-    /// A weekly dog's timer starts over when it arrives, so the days it was away don't count.
+    /// A weekly dog's timer starts over on the morning of each visit, so the days it was away don't count.
     func nextUpdateDue(at now: Date, calendar: Calendar = .current) -> Date {
         var from = lastUpdate ?? stayStart
         if isWeekly {
             let day = isStaying(at: now, calendar: calendar) ? now : nextVisit(after: now, calendar: calendar)
-            if let day { from = max(lastUpdate ?? .distantPast, arrival(on: day, calendar: calendar)) }
+            if let day { from = max(lastUpdate ?? .distantPast, morning(of: day, calendar: calendar)) }
         }
         return from.addingTimeInterval(Double(updateIntervalHours) * 3600)
     }
@@ -159,9 +155,9 @@ struct Dog: Identifiable, Codable, Hashable {
     /// iOS keeps at most 64 reminders for the whole app.
     static let remindedVisits = 7
 
-    private func arrival(on day: Date, calendar: Calendar) -> Date {
-        let time = calendar.dateComponents([.hour, .minute], from: stayStart)
-        return calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) ?? day
+    /// Only the days of weekly visits are known. Counting from midnight would make the first update due before the dog is even there.
+    private func morning(of day: Date, calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
     }
 }
 
