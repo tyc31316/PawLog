@@ -61,7 +61,7 @@ final class ReviewModel: ObservableObject {
             if Task.isCancelled { return }
             phase = .scanning(index + 1, assets.count)
             let date = asset.creationDate ?? .now
-            let candidates = Set(dogs.filter { $0.mayAppear(at: date) }.map(\.id))
+            let candidates = Set(Dog.onePerEntry(dogs.filter { $0.mayAppear(at: date) }, at: date) { $0.id == dog.id ? 1 : 0 }.map(\.id))
             let known = store.confirmed[asset.localIdentifier]
             do {
                 guard let (found, loaded) = try await matcher.examine(asset) else { failures += 1; continue }
@@ -266,7 +266,7 @@ struct ReviewView: View {
 
     private func tagMenu(_ photo: ReviewPhoto) -> some View {
         Menu {
-            ForEach(store.dogs) { other in
+            ForEach(Dog.onePerEntry(store.dogs, at: photo.date) { $0.id == dog.id ? 2 : photo.dogIDs.contains($0.id) ? 1 : 0 }) { other in
                 Button { model.toggle(other.id, on: photo.id, current: dog.id) } label: {
                     if photo.dogIDs.contains(other.id) { Label(other.name, systemImage: "checkmark") }
                     else { Text(other.name) }

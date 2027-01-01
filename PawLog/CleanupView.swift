@@ -25,7 +25,8 @@ final class CleanupModel: ObservableObject {
         let collected = PhotoLibrary.toDeleteIDs()
         func candidates(_ asset: PHAsset) -> Set<UUID> {
             let date = asset.creationDate ?? now
-            return Set(dogs.filter { $0.mayAppear(at: date) }.map(\.id))
+            // If two stays of one dog overlap, the one still waiting for an update decides.
+            return Set(Dog.onePerEntry(dogs.filter { $0.mayAppear(at: date) }, at: date) { CleanupRules.isDone($0, with: date, now: now) ? 0 : 1 }.map(\.id))
         }
         let assets = PhotoLibrary.cleanupCandidates().filter {
             !collected.contains($0.localIdentifier) && CleanupRules.isRelevant(
@@ -225,7 +226,7 @@ struct CleanupView: View {
     /// Lists your own dog too: tagging it on a photo taken for a guest's keeps the photo and takes it off this screen.
     private func tagMenu(_ photo: CleanupPhoto) -> some View {
         Menu {
-            ForEach(store.dogs) { dog in
+            ForEach(Dog.onePerEntry(store.dogs, at: photo.date) { photo.tags.contains($0.id) ? 1 : 0 }) { dog in
                 Button { model.toggle(dog.id, on: photo.id, store: store) } label: {
                     if photo.tags.contains(dog.id) { Label(dog.name, systemImage: "checkmark") }
                     else { Text(dog.name) }
