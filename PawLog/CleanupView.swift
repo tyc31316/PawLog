@@ -104,6 +104,8 @@ struct CleanupView: View {
     @State private var working = false
     @State private var moved: Int?
     @State private var problem: String?
+    /// The video being previewed.
+    @State private var previewing: PreviewedVideo?
 
     var body: some View {
         NavigationStack {
@@ -132,6 +134,10 @@ struct CleanupView: View {
         .alert("沒能放進相簿", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("好") {}
         } message: { Text(problem ?? "") }
+        .videoPreview($previewing) { id in
+            // Looked up each time, so the name changes along with the tags.
+            if let photo = model.photos.first(where: { $0.id == id }) { tagMenu(photo) }
+        }
         .task { await model.scan(store: store) }
     }
 
@@ -144,7 +150,9 @@ struct CleanupView: View {
             case .own: 3
             }
         }
-        let ready = groups[0] ?? [], unsure = groups[1] ?? [], waiting = groups[2] ?? [], own = groups[3] ?? []
+        let ready = groups[0] ?? [], unsure = groups[1] ?? [], waiting = groups[2] ?? []
+        // Photos with your own dog are always kept, so they are not shown.
+        let isEmpty = ready.isEmpty && unsure.isEmpty && waiting.isEmpty
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 ForEach(model.warnings, id: \.self) {
@@ -154,7 +162,7 @@ struct CleanupView: View {
                     Label("已把 \(moved) 個放進「\(PhotoLibrary.toDeleteAlbumName)」相簿。要刪除時，到「照片」打開相簿、全選，再選「刪除」，不是「從相簿中移除」。",
                           systemImage: "checkmark.circle").font(.footnote)
                 }
-                if model.photos.isEmpty {
+                if isEmpty {
                     ContentUnavailableView("沒有要整理的照片", systemImage: "checkmark.circle",
                                            description: Text("只看最近 \(PhotoLibrary.cleanupDays) 天、寄養期間拍的照片和影片。更新狗狗之後，牠的照片會出現在這裡。"))
                 }
@@ -167,14 +175,11 @@ struct CleanupView: View {
                 if !waiting.isEmpty {
                     section("還在等", waiting, note: "照片裡還有狗在等你傳更新，傳了之後才能整理。對方傳的不算。", selectable: false)
                 }
-                if !own.isEmpty {
-                    section("自己的狗", own, note: "照片裡有\(ownNames)，會留著，不會放進待刪除。認錯的話，點名字改標籤。", selectable: false)
-                }
             }
             .padding()
         }
         .safeAreaInset(edge: .bottom) {
-            if !model.photos.isEmpty {
+            if !isEmpty {
                 Button { Task { await collect() } } label: {
                     Text("把 \(model.selected.count) 個放進「\(PhotoLibrary.toDeleteAlbumName)」").frame(maxWidth: .infinity)
                 }
@@ -184,8 +189,6 @@ struct CleanupView: View {
             }
         }
     }
-
-    private var ownNames: String { store.dogs.filter(\.isMine).map(\.name).joined(separator: "、") }
 
     private func section(_ title: String, _ photos: [CleanupPhoto], note: String, selectable: Bool) -> some View {
         let named = Set(photos.filter { photo in store.dogs.contains { photo.tags.contains($0.id) } }.map(\.id))
@@ -207,18 +210,28 @@ struct CleanupView: View {
                         LibraryTile(photo: photo, isSelected: selectable ? model.selected.contains(photo.id) : nil) {
                             model.selected.formSymmetricDifference([photo.id])
                         }
-                        Menu {
-                            ForEach(store.dogs) { dog in
-                                Button { model.toggle(dog.id, on: photo.id, store: store) } label: {
-                                    if photo.tags.contains(dog.id) { Label(dog.name, systemImage: "checkmark") }
-                                    else { Text(dog.name) }
-                                }
+                        .overlay {
+                            if photo.duration != nil {
+                                VideoPlayButton(date: photo.date) { previewing = PreviewedVideo(id: photo.id, date: photo.date) }.disabled(working)
                             }
-                        } label: { Text(label(photo)).font(.caption).lineLimit(1) }
+                        }
+                        tagMenu(photo).font(.caption)
                     }
                 }
             }
         }
+    }
+
+    /// Lists your own dog too: tagging it on a photo taken for a guest's keeps the photo and takes it off this screen.
+    private func tagMenu(_ photo: CleanupPhoto) -> some View {
+        Menu {
+            ForEach(store.dogs) { dog in
+                Button { model.toggle(dog.id, on: photo.id, store: store) } label: {
+                    if photo.tags.contains(dog.id) { Label(dog.name, systemImage: "checkmark") }
+                    else { Text(dog.name) }
+                }
+            }
+        } label: { Text(label(photo)).lineLimit(1) }
     }
 
     private func label(_ photo: CleanupPhoto) -> String {

@@ -50,12 +50,13 @@ To record an update without the update screen, tap 「標記已更新」 (Mark a
 
 Each photo and video is examined only once. What was found is saved on this phone, one small file per photo, and reused for every dog and on the cleanup screen. The dogs' features are saved rather than their names, so adding a dog or changing reference photos only repeats the quick comparison. Edited photos are examined again, and files of deleted photos are removed. After changing the model or how photos are examined, increase `RecognitionCache.version`.
 
-To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into four groups:
+To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into three groups:
 
 - 「可以整理」 (Ready): the dogs are recognized clearly or were confirmed before, and you sent an update from this phone for every one of them after the photo was taken or has ended its stay. These are preselected, except favorites and photos you left out last time.
 - 「需要確認」 (Needs a look): it is unclear which dog it is, or there are more dogs than tags.
 - 「還在等」 (Waiting): a dog in the photo still needs an update from this phone. These can't be selected.
-- 「自己的狗」 (Own dog): your own dog is in the photo, alone or with guests, even if the match is unclear. These are kept and can't be selected; if it is a wrong match, change the tag.
+
+Photos with your own dog, alone or with guests, are kept and not shown, even if the match is unclear. If your own dog was taken for a guest, tag it on the photo, which then leaves the screen. Tap the play button on a video to watch it and correct its tags, as on the update screen.
 
 The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.
 

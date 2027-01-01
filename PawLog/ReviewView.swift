@@ -1,4 +1,3 @@
-import AVFoundation
 import Photos
 import SwiftUI
 import Vision
@@ -135,11 +134,8 @@ struct ReviewView: View {
     @State private var leftApp = false
     @State private var askingIfSent = false
     /// The video being previewed.
-    @State private var previewing: VideoID?
-    @State private var player: AVPlayer?
+    @State private var previewing: PreviewedVideo?
     let dog: Dog
-
-    private struct VideoID: Identifiable { let id: String }
 
     var body: some View {
         NavigationStack {
@@ -157,21 +153,9 @@ struct ReviewView: View {
             .navigationTitle("更新 \(dog.name)")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
-        .sheet(item: $previewing, onDismiss: {
-            player?.pause()
-            player = nil
-            askIfSent()
-        }) { video in
+        .videoPreview($previewing, onClose: askIfSent) { id in
             // Looked up each time, so the name changes along with the tags.
-            if let photo = model.photos.first(where: { $0.id == video.id }) {
-                VideoPreview(id: photo.id, date: photo.date, player: $player) {
-                    HStack {
-                        Text("這是誰？").foregroundStyle(.secondary)
-                        Spacer()
-                        tagMenu(photo)
-                    }
-                }
-            }
+            if let photo = model.photos.first(where: { $0.id == id }) { tagMenu(photo) }
         }
         .alert("照片和影片沒能放進相簿", isPresented: Binding(get: { albumError != nil }, set: { if !$0 { albumError = nil } })) {
             Button("仍要打開 Rover", action: handOff)
@@ -262,7 +246,11 @@ struct ReviewView: View {
                     PhotoTile(image: photo.image, date: photo.date, duration: photo.duration, isSelected: isSelected) {
                         model.selected.formSymmetricDifference([photo.id])
                     }
-                    .overlay { if photo.duration != nil { playButton(photo) } }
+                    .overlay {
+                        if photo.duration != nil {
+                            VideoPlayButton(date: photo.date) { previewing = PreviewedVideo(id: photo.id, date: photo.date) }.disabled(working)
+                        }
+                    }
                     tagMenu(photo).font(.caption)
                 }
             }
@@ -274,17 +262,6 @@ struct ReviewView: View {
         guard leftApp, previewing == nil else { return }
         leftApp = false
         askingIfSent = store.pending != nil
-    }
-
-    /// Covers only the middle of the tile, so tapping elsewhere still selects the video.
-    private func playButton(_ photo: ReviewPhoto) -> some View {
-        Button { previewing = VideoID(id: photo.id) } label: {
-            Image(systemName: "play.circle.fill").font(.largeTitle)
-                .foregroundStyle(.white, .black.opacity(0.55))
-                .frame(width: 48, height: 48).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).disabled(working)
-        .accessibilityLabel("播放影片，\(photo.date.formatted(date: .omitted, time: .shortened))")
     }
 
     private func tagMenu(_ photo: ReviewPhoto) -> some View {
