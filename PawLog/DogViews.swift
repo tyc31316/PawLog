@@ -353,7 +353,6 @@ struct DogEditView: View {
             Form {
                 Section {
                     TextField("名字", text: $dog.name)
-                    TextField("品種", text: $dog.breed)
                     Toggle("這是我自己的狗", isOn: $dog.isMine.animation())
                     if !dog.isMine {
                         Toggle("每週固定會來", isOn: weekly.animation())

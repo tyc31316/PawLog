@@ -3,6 +3,7 @@ import Foundation
 struct Dog: Identifiable, Codable, Hashable {
     var id = UUID()
     var name = ""
+    /// Can no longer be edited, but older versions can't read a dog without it.
     var breed = ""
     var careNotes = ""
     var stayStart = Calendar.current.startOfDay(for: .now)
