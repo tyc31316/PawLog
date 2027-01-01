@@ -54,7 +54,7 @@ To clean up, tap 「整理照片」 (Clean up photos) at the top left of the hom
 
 The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.
 
-To end a stay early, swipe left on a dog under 「照顧中」; swiping all the way does it at once. The dog moves to 「已結束」 (Ended), its reminders stop, and its photos no longer wait for an update on the cleanup screen. Until the planned end date has passed, swipe left on it there and tap 「恢復照顧」 (Resume) to take this back. Changing the stay's dates also does.
+To end a stay early, swipe left on a dog under 「照顧中」; swiping all the way does it at once. The dog leaves the home screen, its reminders stop, and its photos no longer wait for an update on the cleanup screen. 「已結束的狗狗」 (Ended dogs) at the bottom of the home screen opens the list of all dogs whose stay is over. Until the planned end date has passed, swipe left on a dog there and tap 「恢復照顧」 (Resume) to take this back. Changing the stay's dates also does.
 
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.

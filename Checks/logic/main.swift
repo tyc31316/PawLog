@@ -39,6 +39,8 @@ var early = dog
 let noon = cal.date(from: .init(year: 2027, month: 1, day: 2, hour: 12))!
 early.endedAt = noon
 check(early.isStaying(at: noon - 1, calendar: cal) && !early.isStaying(at: noon, calendar: cal) && !early.isUpcoming(at: noon, calendar: cal), "a stay ended by hand stops at that moment")
+check(early.hasEnded(at: noon, calendar: cal) && !early.hasEnded(at: noon - 1, calendar: cal) && !dog.hasEnded(at: noon, calendar: cal) && dog.hasEnded(at: noon + 3 * 86_400, calendar: cal), "a stay has ended by hand or after its last day")
+check(!dog.hasEnded(at: dog.stayStart - 86_400, calendar: cal), "an upcoming stay has not ended")
 check(early.canResume(at: noon, calendar: cal) && !early.canResume(at: noon + 3 * 86_400, calendar: cal) && !dog.canResume(at: noon, calendar: cal), "only a stay ended early can be resumed")
 
 func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {

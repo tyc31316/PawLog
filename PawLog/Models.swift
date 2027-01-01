@@ -53,6 +53,11 @@ struct Dog: Identifiable, Codable, Hashable {
         !isMine && date < calendar.startOfDay(for: stayStart)
     }
 
+    /// Whether the stay is over, by date or ended by hand. Never true for your own dog.
+    func hasEnded(at date: Date, calendar: Calendar = .current) -> Bool {
+        !isMine && !isStaying(at: date, calendar: calendar) && !isUpcoming(at: date, calendar: calendar)
+    }
+
     /// The dates of the stay, such as "1月3日 – 1月5日".
     var stayText: String {
         let style = Date.FormatStyle.dateTime.month().day()
