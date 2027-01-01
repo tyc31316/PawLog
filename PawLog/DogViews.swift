@@ -143,7 +143,8 @@ private struct DogRow: View {
                     else if let upcomingAt {
                         Text(unbroken(dog.upcomingText(at: upcomingAt))).font(.subheadline).foregroundStyle(.secondary)
                     }
-                    else if !dog.breed.isEmpty { Text(dog.breed).font(.subheadline).foregroundStyle(.secondary) }
+                    // The same dog can be listed once for each stay.
+                    else { Text(dog.stayText).font(.subheadline).foregroundStyle(.secondary) }
                     if upcomingAt != nil, dog.referenceFiles.isEmpty {
                         Text("還沒有參考照片").font(.footnote).foregroundStyle(.orange)
                     }
