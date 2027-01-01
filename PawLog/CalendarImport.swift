@@ -11,13 +11,20 @@ struct CalendarStay: Identifiable, Hashable {
     var calendarID = ""
     var calendarName = ""
 
-    /// The new dog, with only a name and dates; photos and notes are added later.
-    func dog(named name: String) -> Dog {
-        var dog = Dog()
-        dog.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The last moment of the event. An event ending at midnight must not add another day, because whole days count.
+    var lastMoment: Date { max(start, end.addingTimeInterval(-1)) }
+
+    /// The dog with the event's name and dates, as a single stay. Everything else is kept, and so is the name if the event has none.
+    func filling(_ dog: Dog) -> Dog {
+        var dog = dog
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { dog.name = name }
+        dog.isMine = false
+        dog.weekdays = nil
+        dog.weeklyEnd = nil
+        dog.skippedDays = nil
         dog.stayStart = start
-        // The whole end day counts as part of the stay, so an event ending at midnight must not add another day.
-        dog.stayEnd = max(start, end.addingTimeInterval(-1))
+        dog.stayEnd = lastMoment
         dog.calendarEventID = id
         return dog
     }

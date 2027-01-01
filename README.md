@@ -28,7 +28,7 @@ What both phones had before is merged. If you had both added the same dog, delet
 - Without a connection the app works as usual and catches up later.
 - If both sides edited the same item, the later edit wins; deletion always takes priority.
 
-Tap the calendar button to add dogs from Apple Calendar: choose events from the next 180 days, edit the names, and add photos later. The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
+When adding a dog, tap 「從行事曆加入」 (Add from calendar) to choose an event from the next 180 days of Apple Calendar. Its name and dates are filled in on the screen you came from; nothing is added until you check them and tap 「儲存」 (Save). The app only reads the calendar, and later changes to an event are not carried over. Dogs whose stay has not begun appear under 「即將到來」 (Upcoming).
 
 For your own dog, turn on 「這是我自己的狗」 (This is my own dog) when adding or editing it, and add reference photos. It has no stay dates, updates or reminders, is not on the calendar, and is listed under 「我的狗」 (My dogs). It is compared with every photo regardless of the date, so it is recognized instead of being taken for a guest.
 

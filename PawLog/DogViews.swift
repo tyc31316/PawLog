@@ -4,7 +4,6 @@ import SwiftUI
 struct DogListView: View {
     @EnvironmentObject private var store: Store
     @State private var adding = false
-    @State private var importing = false
     @State private var syncing = false
     @State private var cleaning = false
     @State private var askingIfSent = false
@@ -68,7 +67,7 @@ struct DogListView: View {
                 .overlay {
                     if store.dogs.isEmpty {
                         ContentUnavailableView("還沒有狗狗", systemImage: "pawprint.fill",
-                                               description: Text("按右上角的＋新增，或從行事曆加入，再放 3 到 5 張參考照片。"))
+                                               description: Text("按右上角的＋新增，再放 3 到 5 張參考照片。"))
                     }
                 }
             }
@@ -88,14 +87,10 @@ struct DogListView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button("從行事曆加入", systemImage: "calendar.badge.plus") { importing = true }
-                }
-                ToolbarItem(placement: .primaryAction) {
                     Button("新增狗狗", systemImage: "plus") { adding = true }
                 }
             }
             .sheet(isPresented: $adding) { DogEditView(dog: Dog()) }
-            .sheet(isPresented: $importing) { CalendarImportView() }
             .sheet(isPresented: $cleaning) { CleanupView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
@@ -351,6 +346,13 @@ struct DogEditView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if store.dog(dog.id) == nil {
+                    Section {
+                        NavigationLink {
+                            CalendarImportView(hint: "選一個寄養的行程", imported: Set(store.dogs.compactMap(\.calendarEventID))) { dog = $0.filling(dog) }
+                        } label: { Label("從行事曆加入", systemImage: "calendar") }
+                    }
+                }
                 Section {
                     TextField("名字", text: $dog.name)
                     Toggle("這是我自己的狗", isOn: $dog.isMine.animation())

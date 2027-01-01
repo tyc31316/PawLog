@@ -44,12 +44,15 @@ check(!dog.hasEnded(at: dog.stayStart - 86_400, calendar: cal), "an upcoming sta
 check(early.canResume(at: noon, calendar: cal) && !early.canResume(at: noon + 3 * 86_400, calendar: cal) && !dog.canResume(at: noon, calendar: cal), "only a stay ended early can be resumed")
 
 func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {
-    CalendarStay(id: "event", title: "", start: cal.date(from: start)!, end: cal.date(from: end)!).dog(named: " Momo ")
+    CalendarStay(id: "event", title: " Momo ", start: cal.date(from: start)!, end: cal.date(from: end)!).filling(Dog())
 }
 let timed = stay(.init(year: 2027, month: 1, day: 1, hour: 15), .init(year: 2027, month: 1, day: 3, hour: 11))
 check(timed.name == "Momo" && timed.calendarEventID == "event" && timed.referenceFiles.isEmpty, "an event becomes a dog with a trimmed name and no photos")
 check(cal.component(.hour, from: timed.stayStart) == 15 && cal.component(.day, from: timed.stayEnd) == 3, "event times are kept")
 check(cal.component(.day, from: stay(.init(year: 2027, month: 1, day: 1), .init(year: 2027, month: 1, day: 3)).stayEnd) == 2, "an event ending at midnight does not add a day")
+var draft = Dog(); draft.name = "Typed"; draft.careNotes = "pills"; draft.weekdays = [2]
+let untitled = CalendarStay(id: "event", title: " ", start: timed.stayStart, end: timed.stayEnd)
+check(untitled.filling(draft).name == "Typed" && untitled.filling(draft).careNotes == "pills" && untitled.filling(draft).id == draft.id && !untitled.filling(draft).isWeekly, "choosing an event keeps what was already entered")
 let oldFile = Data(#"{"id":"\#(UUID())","name":"Old","breed":"","careNotes":"","stayStart":0,"stayEnd":0,"updateIntervalHours":6,"referenceFiles":[]}"#.utf8)
 check((try? JSONDecoder().decode(Dog.self, from: oldFile))?.name == "Old", "data from before calendar import still loads")
 
