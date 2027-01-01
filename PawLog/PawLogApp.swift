@@ -11,6 +11,7 @@ struct PawLogApp: App {
             TabView {
                 Tab("狗狗", systemImage: "pawprint.fill") { DogListView() }
                 Tab("行事曆", systemImage: "calendar") { StayCalendarView() }
+                Tab("設定", systemImage: "gearshape") { SettingsView() }
             }
                 .environmentObject(store)
                 .environmentObject(sync)

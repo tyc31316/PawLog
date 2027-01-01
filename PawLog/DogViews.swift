@@ -19,7 +19,6 @@ struct DogListView: View {
                     .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
                 let upcoming = store.dogs.filter { $0.isListedAsUpcoming(at: now) }
                     .sorted { $0.nextArrival(after: now) < $1.nextArrival(after: now) }
-                let mine = store.dogs.filter(\.isMine)
                 let endedCount = store.dogs.count { $0.hasEnded(at: now) }
                 List {
                     if !staying.isEmpty {
@@ -54,9 +53,6 @@ struct DogListView: View {
                             }
                         }
                     }
-                    if !mine.isEmpty {
-                        Section("我的狗") { ForEach(mine) { DogRow(dog: $0) } }
-                    }
                     if endedCount > 0 {
                         Section {
                             NavigationLink(value: EndedDogsRoute()) {
@@ -66,7 +62,8 @@ struct DogListView: View {
                     }
                 }
                 .overlay {
-                    if store.dogs.isEmpty {
+                    // Your own dogs are listed in the settings, not here.
+                    if store.dogs.allSatisfy(\.isMine) {
                         ContentUnavailableView("還沒有狗狗", systemImage: "pawprint.fill",
                                                description: Text("按右上角的＋新增，再放 3 到 5 張參考照片。"))
                     }
@@ -153,7 +150,7 @@ private struct DogRow: View {
                         Text(unbroken(dog.upcomingText(at: upcomingAt))).font(.subheadline).foregroundStyle(.secondary)
                     }
                     else if !dog.breed.isEmpty { Text(dog.breed).font(.subheadline).foregroundStyle(.secondary) }
-                    if upcomingAt != nil || dog.isMine, dog.referenceFiles.isEmpty {
+                    if upcomingAt != nil, dog.referenceFiles.isEmpty {
                         Text("還沒有參考照片").font(.footnote).foregroundStyle(.orange)
                     }
                 }
@@ -240,6 +237,7 @@ struct ReferenceImage: View {
     }
 }
 
+/// The page of a guest. Your own dogs only have the edit screen, opened from the settings.
 struct DogDetailView: View {
     @EnvironmentObject private var store: Store
     let dogID: UUID
@@ -251,37 +249,31 @@ struct DogDetailView: View {
     var body: some View {
         if let dog = store.dog(dogID) {
             List {
-                if dog.isMine {
-                    Section {
-                        Text(dog.referenceFiles.isEmpty ? "按「編輯」加入參考照片，才能認出牠。" : "有 \(dog.referenceFiles.count) 張參考照片可以認出牠。")
-                    } footer: { Text("自己的狗不用更新。整理照片時，有牠的照片會留著。") }
-                } else {
-                    Section {
-                        TimelineView(.periodic(from: .now, by: 60)) { UpdateStatus(dog: dog, now: $0.date) }
-                        if store.cloud != nil || dog.ownUpdate != dog.lastUpdate {
-                            TimelineView(.periodic(from: .now, by: 60)) { OwnUpdateStatus(dog: dog, now: $0.date) }
+                Section {
+                    TimelineView(.periodic(from: .now, by: 60)) { UpdateStatus(dog: dog, now: $0.date) }
+                    if store.cloud != nil || dog.ownUpdate != dog.lastUpdate {
+                        TimelineView(.periodic(from: .now, by: 60)) { OwnUpdateStatus(dog: dog, now: $0.date) }
+                    }
+                    Button { reviewing = true } label: {
+                        HStack {
+                            Image(systemName: "photo.on.rectangle.angled").accessibilityHidden(true)
+                            Text("準備更新")
                         }
-                        Button { reviewing = true } label: {
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        // For a few minutes after marking, the same button takes it back.
+                        let canUndo = store.canUndoMark(dogID, now: max(context.date, .now))
+                        Button { canUndo ? store.undoMark(dogID) : store.markUpdated(dogID) } label: {
                             HStack {
-                                Image(systemName: "photo.on.rectangle.angled").accessibilityHidden(true)
-                                Text("準備更新")
+                                Image(systemName: canUndo ? "arrow.uturn.backward" : "checkmark").accessibilityHidden(true)
+                                Text(canUndo ? "復原標記" : "標記已更新")
                             }
-                            .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        TimelineView(.periodic(from: .now, by: 60)) { context in
-                            // For a few minutes after marking, the same button takes it back.
-                            let canUndo = store.canUndoMark(dogID, now: max(context.date, .now))
-                            Button { canUndo ? store.undoMark(dogID) : store.markUpdated(dogID) } label: {
-                                HStack {
-                                    Image(systemName: canUndo ? "arrow.uturn.backward" : "checkmark").accessibilityHidden(true)
-                                    Text(canUndo ? "復原標記" : "標記已更新")
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                        }
+                        .buttonStyle(.bordered)
                     }
                 }
                 Section("快速紀錄") {
@@ -325,7 +317,7 @@ struct DogDetailView: View {
             .sheet(isPresented: $editing) { DogEditView(dog: dog) }
             .sheet(isPresented: $reviewing) { ReviewView(dog: dog) }
             .alert("新增備註", isPresented: $writingNote) {
-                TextField(dog.isMine ? "想記下的事" : "會原文放進更新草稿", text: $note)
+                TextField("會原文放進更新草稿", text: $note)
                 Button("取消", role: .cancel) { note = "" }
                 Button("儲存") {
                     if !note.isEmpty { store.add(CareEvent(dogID: dogID, kind: .note, note: note)) }
@@ -338,6 +330,7 @@ struct DogDetailView: View {
     }
 }
 
+/// Adds or edits a dog. For your own dog it only asks for the name and reference photos.
 struct DogEditView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
@@ -352,10 +345,12 @@ struct DogEditView: View {
 
     init(dog: Dog) { _dog = State(initialValue: dog) }
 
+    private var isNew: Bool { store.dog(dog.id) == nil }
+
     var body: some View {
         NavigationStack {
             Form {
-                if store.dog(dog.id) == nil {
+                if isNew, !dog.isMine {
                     Section {
                         NavigationLink {
                             CalendarImportView(hint: "選一個寄養的行程", imported: Set(store.dogs.compactMap(\.calendarEventID))) { dog = $0.filling(dog) }
@@ -364,7 +359,6 @@ struct DogEditView: View {
                 }
                 Section {
                     TextField("名字", text: $dog.name)
-                    Toggle("這是我自己的狗", isOn: $dog.isMine.animation())
                     if !dog.isMine {
                         Toggle("每週固定會來", isOn: weekly.animation())
                         if dog.isWeekly {
@@ -389,8 +383,7 @@ struct DogEditView: View {
                         Stepper("每 \(dog.updateIntervalHours) 小時更新", value: $dog.updateIntervalHours, in: 1...24)
                     }
                 } header: { Text("基本資料") } footer: {
-                    if dog.isMine { Text("沒有寄養日期，也不會提醒更新。照片隨時都會認牠，整理照片時不會放進待刪除。") }
-                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。不接狗狗的日子會自動取消。") }
+                    if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。不接狗狗的日子會自動取消。") }
                 }
                 Section {
                     if !dog.referenceFiles.isEmpty {
@@ -416,14 +409,16 @@ struct DogEditView: View {
                 } header: { Text("參考照片") } footer: {
                     Text("建議 3 到 5 張、只有這隻狗、包含正面和側面。")
                 }
-                Section("照顧須知") {
-                    TextField("餵食、用藥、習慣", text: $dog.careNotes, axis: .vertical).lineLimit(3...8)
+                if !dog.isMine {
+                    Section("照顧須知") {
+                        TextField("餵食、用藥、習慣", text: $dog.careNotes, axis: .vertical).lineLimit(3...8)
+                    }
                 }
-                if store.dog(dog.id) != nil {
+                if !isNew {
                     Button("刪除這隻狗和所有紀錄", role: .destructive) { confirmingDelete = true }
                 }
             }
-            .navigationTitle(store.dog(dog.id) == nil ? "新增狗狗" : "編輯")
+            .navigationTitle(isNew ? (dog.isMine ? "新增我的狗" : "新增狗狗") : "編輯")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { added.forEach(store.removeReference); dismiss() }.disabled(importing)
