@@ -17,6 +17,8 @@ struct PawLogApp: App {
                 Tab("狗狗", systemImage: "pawprint.fill", value: .dogs) { DogListView(path: $dogsPath) }
                 Tab("行事曆", systemImage: "calendar", value: .calendar) { StayCalendarView(path: $calendarPath) }
                 Tab("設定", systemImage: "gearshape", value: .settings) { SettingsView() }
+                    // Sync is only found in the settings, so point there if it stops working.
+                    .badge(sync.problem == nil ? nil : Text("!"))
             }
                 .environmentObject(store)
                 .environmentObject(sync)

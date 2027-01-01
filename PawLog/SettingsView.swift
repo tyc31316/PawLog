@@ -2,6 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var sync: CloudSync
+    @State private var syncing = false
     /// The dog on the edit screen; a new one while adding.
     @State private var editing: Dog?
 
@@ -20,9 +22,23 @@ struct SettingsView: View {
                 } header: { Text("我的狗") } footer: {
                     Text("照片隨時都會認牠，不會當成客人的狗。整理照片時，有牠的照片會留著。")
                 }
+                if sync.isAvailable {
+                    Section {
+                        Button { syncing = true } label: {
+                            LabeledContent {
+                                if sync.problem != nil { Text("有問題").foregroundStyle(.orange) }
+                                else { Text(sync.isOn ? "已開啟" : "未開啟").foregroundStyle(Color.secondary) }
+                            } label: {
+                                Label("同步", systemImage: sync.problem == nil ? "arrow.triangle.2.circlepath.icloud" : "exclamationmark.icloud")
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                    }
+                }
             }
             .navigationTitle("設定")
             .sheet(item: $editing) { DogEditView(dog: $0) }
+            .sheet(isPresented: $syncing) { SyncView() }
         }
     }
 }

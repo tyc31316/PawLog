@@ -6,7 +6,6 @@ struct DogListView: View {
     @Binding var path: NavigationPath
     @State private var adding = false
     @State private var addingDaysOff = false
-    @State private var syncing = false
     @State private var cleaning = false
     @State private var askingIfSent = false
     @EnvironmentObject private var sync: CloudSync
@@ -75,11 +74,6 @@ struct DogListView: View {
             .navigationDestination(for: EndedDogsRoute.self) { _ in EndedDogsView() }
             .refreshable { await sync.syncNow() }
             .toolbar {
-                if sync.isAvailable {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("同步", systemImage: sync.problem == nil ? "arrow.triangle.2.circlepath.icloud" : "exclamationmark.icloud") { syncing = true }
-                    }
-                }
                 if !store.dogs.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("整理照片", systemImage: "photo.stack") { cleaning = true }
@@ -97,7 +91,6 @@ struct DogListView: View {
                 DaysOffView(edit: DaysOffEdit(day: Calendar.current.startOfDay(for: .now), isRemoving: false))
             }
             .sheet(isPresented: $cleaning) { CleanupView() }
-            .sheet(isPresented: $syncing) { SyncView() }
         }
         // The update screen asks when you come back from Rover. An update still pending at launch means iOS closed the app meanwhile.
         .onAppear { askingIfSent = store.pending != nil }

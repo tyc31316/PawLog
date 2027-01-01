@@ -11,14 +11,14 @@ Vision can't compare photos in the simulator, so there you can only tag them by 
 
 ## Sync with Firebase
 
-Two phones can share the same data through a free Firebase project; no paid Apple developer account is needed. The sync button on the home screen appears once `GoogleService-Info.plist` is part of the build.
+Two phones can share the same data through a free Firebase project; no paid Apple developer account is needed. 「同步」 (Sync) in the 「設定」 (Settings) tab appears once `GoogleService-Info.plist` is part of the build.
 
 1. In the [Firebase console](https://console.firebase.google.com), create a project on the free Spark plan. Google Analytics is not needed.
 2. Under Authentication → Sign-in method, turn on Google.
 3. Add an iOS app with your Bundle Identifier, download `GoogleService-Info.plist` and put it in the `PawLog/` folder. If you downloaded it before turning on Google, download it again. Skip the other steps, because the app talks to Firebase directly and needs no packages. Git ignores the file.
 4. Under Firestore Database, create the default database in production mode, Standard edition, in a location near you. It can't be moved later.
 5. Paste `firestore.rules` into the Rules tab, replace the two addresses with your Google accounts in lower case, and publish. Anyone can sign in with Google, but only these two accounts get access. Nobody else can read or change the data.
-6. Install the app on both phones from Xcode, tap the sync button at the top left, and sign in with each person's own Google account.
+6. Install the app on both phones from Xcode, tap 「同步」 in the 「設定」 tab, and sign in with each person's own Google account.
 
 What both phones had before is merged. If you had both added the same dog, delete one of the two.
 
