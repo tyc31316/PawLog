@@ -159,13 +159,13 @@ struct CleanupView: View {
                                            description: Text("只看最近 \(PhotoLibrary.cleanupDays) 天、寄養期間拍的照片和影片。更新狗狗之後，牠的照片會出現在這裡。"))
                 }
                 if !ready.isEmpty {
-                    section("可以整理", ready, note: "照片裡的狗都更新過了，或寄養已經結束。喜好項目和你上次留下的不會自動勾選。", selectable: true)
+                    section("可以整理", ready, note: "你拍照後都傳過這些狗的更新了，或寄養已經結束。喜好項目和你上次留下的不會自動勾選。", selectable: true)
                 }
                 if !unsure.isEmpty {
                     section("需要確認", unsure, note: "不確定是誰，或照片裡還有沒標到的狗。全選不包含沒有名字的照片。", selectable: true)
                 }
                 if !waiting.isEmpty {
-                    section("還在等", waiting, note: "照片裡還有狗沒更新，更新之後才能整理。", selectable: false)
+                    section("還在等", waiting, note: "照片裡還有狗在等你傳更新，傳了之後才能整理。對方傳的不算。", selectable: false)
                 }
                 if !own.isEmpty {
                     section("自己的狗", own, note: "照片裡有\(ownNames)，會留著，不會放進待刪除。認錯的話，點名字改標籤。", selectable: false)

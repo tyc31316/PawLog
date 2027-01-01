@@ -83,6 +83,12 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
     var edited = stale; edited.careNotes = "two meals a day"; b.save(edited); try await syncB(); try await syncA()
     check(a.dog(momo.id)?.careNotes == "two meals a day" && a.dog(momo.id)?.lastUpdate == t2 && b.dog(momo.id)?.lastUpdate == t2, "editing does not overwrite the update time")
 
+    check(a.dog(momo.id)?.ownUpdate == t2 && b.dog(momo.id)!.ownUpdate == nil, "an update from the other phone is not this phone's own")
+    var staying = b.dog(momo.id)!; staying.stayStart = t - 3 * 86_400
+    check(staying.photosSince(now: t2 + 60) < t, "photos taken before the other phone's update are still offered")
+    b.finishUpdate(dogID: momo.id, assignments: [:], at: t); try await syncB(); try await syncA()
+    check(b.dog(momo.id)?.ownUpdate == t && b.dog(momo.id)?.lastUpdate == t2 && a.dog(momo.id)?.ownUpdate == t2, "confirming after a newer update from the other phone still moves this phone's own time")
+
     a.markUpdated(momo.id); try await syncA(); try await syncB()
     let marked = b.dog(momo.id)?.lastUpdate
     a.undoMark(momo.id); try await syncA(); try await syncB()

@@ -135,6 +135,7 @@ extension Store {
         case .dog(let id):
             guard var dog = dog(id) else { return nil }
             dog.lastUpdate = nil
+            dog.ownUpdate = nil
             item.body = try? encoder.encode(dog)
         case .event(let id):
             guard let event = event(id) else { return nil }
@@ -179,9 +180,11 @@ extension Store {
             if let i = data.dogs.firstIndex(where: { $0.id == id }) {
                 for file in Set(data.dogs[i].referenceFiles).subtracting(dog.referenceFiles) { removeReference(file) }
                 dog.lastUpdate = data.dogs[i].lastUpdate
+                dog.ownUpdate = data.dogs[i].ownUpdate
                 data.dogs[i] = dog
             } else {
                 dog.lastUpdate = cloud.waitingUpdates.removeValue(forKey: id)
+                dog.ownUpdate = nil
                 data.dogs.append(dog)
             }
         case .event(let id):

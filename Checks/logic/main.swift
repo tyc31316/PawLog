@@ -59,7 +59,7 @@ check(DraftWriter.draft(dog: dog, events: [], opening: "Hello!") == "Hello!", "t
 check(AIWriter.spread([1, 2, 3, 4, 5, 6], count: 3) == [2, 4, 6] && AIWriter.spread([1, 2], count: 3) == [1, 2], "items are spread evenly and keep their order")
 
 var updated = Dog(), late = Dog(), over = Dog()
-updated.lastUpdate = .now; late.lastUpdate = .now - 7200
+updated.ownUpdate = .now; late.ownUpdate = .now - 7200; late.lastUpdate = .now // The other phone's update doesn't count.
 over.stayStart = .now - 10 * 86_400; over.stayEnd = .now - 5 * 86_400
 let taken = Date.now - 3600
 func cleanup(_ tags: Set<UUID>, dogs count: Int = 1, clear: Bool = true, confirmed: Bool = false, byHand: Bool = false) -> CleanupGroup {
@@ -76,7 +76,7 @@ check(cleanup([], byHand: true) == .unsure && cleanup([UUID()]) == .unsure, "a p
 check(!CleanupRules.isRelevant(date: taken, possible: [late.id], dogs: [updated, late], now: .now)
     && CleanupRules.isRelevant(date: taken, possible: [updated.id, late.id], dogs: [updated, late], now: .now), "photos nobody is done with are not examined")
 
-var ola = Dog(); ola.isMine = true; ola.lastUpdate = .now
+var ola = Dog(); ola.isMine = true; ola.ownUpdate = .now
 func ownCleanup(_ suggestions: [Suggestion], confirmed: Set<UUID>? = nil, dogs count: Int = 1) -> CleanupGroup {
     let dogs = [updated, late, ola]
     return CleanupRules.group(.init(id: "photo", date: taken, dogCount: count, suggestions: suggestions,
@@ -139,6 +139,14 @@ let again = Store(folder: folder)
 check(again.dog(dog.id)?.lastUpdate == t && again.events(for: dog.id).count == 1 && again.confirmed["photo"] == [dog.id], "data survives reopening")
 again.add(CareEvent(dogID: dog.id, kind: .meal, date: t + 60))
 check(again.events(for: dog.id, since: again.dog(dog.id)?.lastUpdate).contains { $0.date == t + 60 }, "events logged while preparing an update are kept for next time")
+let dataFile = folder.appendingPathComponent("data.json")
+var old = try JSONSerialization.jsonObject(with: Data(contentsOf: dataFile)) as! [String: Any]
+old["tracksOwnUpdates"] = nil
+old["dogs"] = (old["dogs"] as! [[String: Any]]).map { $0.filter { $0.key != "ownUpdate" } }
+let oldFolder = folder.appendingPathComponent("old")
+try FileManager.default.createDirectory(at: oldFolder, withIntermediateDirectories: true)
+try JSONSerialization.data(withJSONObject: old).write(to: oldFolder.appendingPathComponent("data.json"))
+check(Store(folder: oldFolder).dog(dog.id)?.ownUpdate == t, "data from older versions continues from the last update")
 again.setKept(["x", "y"], notKept: []); again.setKept([], notKept: ["y"]); again.setTags([a], on: "tagged")
 let cleaned = Store(folder: folder)
 check(cleaned.kept == ["x"] && cleaned.confirmed["tagged"] == [a], "photos left out of cleanup and tags set there are remembered")
@@ -164,6 +172,7 @@ let before = Date.now - 3600
 again.finishUpdate(dogID: fresh.id, assignments: [:], at: before)
 again.markUpdated(fresh.id); again.undoMark(fresh.id)
 check(again.dog(fresh.id)?.lastUpdate == before && Store(folder: folder).dog(fresh.id)?.lastUpdate == before, "undo restores and saves the previous update time")
+check(again.dog(fresh.id)?.ownUpdate == before, "undo restores this phone's own update time")
 again.markUpdated(fresh.id)
 again.finishUpdate(dogID: fresh.id, assignments: [:], at: .now + 1)
 check(!again.canUndoMark(fresh.id), "a newer update can't be undone by an old mark")

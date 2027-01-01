@@ -37,7 +37,7 @@ final class ReviewModel: ObservableObject {
 
         if !PhotoMatcher.canCompare { warnings.append("模擬器無法自動認狗，請手動標記；在 iPhone 上會自動比對。") }
 
-        let since = dog.lastUpdate ?? max(dog.stayStart, Date.now.addingTimeInterval(-86_400))
+        let since = dog.photosSince()
         let stills = PhotoLibrary.photos(since: since), videos = PhotoLibrary.videos(since: since)
         let assets = (stills + videos).sorted { ($0.creationDate ?? .now) > ($1.creationDate ?? .now) }
         if stills.count == PhotoLibrary.scanLimit { warnings.append("照片較多，只檢查最新的 \(PhotoLibrary.scanLimit) 張。") }

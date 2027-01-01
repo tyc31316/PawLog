@@ -23,6 +23,7 @@ Two phones can share the same data through a free Firebase project; no paid Appl
 What both phones had before is merged. If you had both added the same dog, delete one of the two.
 
 - Dog details, reference photos, care events and the last update time are synced. Photos in the library and photo assignments stay on each phone. The synced data is stored on Google's servers.
+- Each phone also keeps the time of its own last update, which is not synced. Reminders and logged events go by the last update from either phone; picking photos and cleaning up go by this phone's own, so photos you haven't sent are still offered after the other person sends an update. The dog's page shows both times.
 - Changes are sent right away and fetched when the app opens and every 15 seconds while it is open. There are no push notifications, so a phone learns about an update sent by the other one only after opening the app; until then it may still show a reminder.
 - Without a connection the app works as usual and catches up later.
 - If both sides edited the same item, the later edit wins; deletion always takes priority.
@@ -47,9 +48,9 @@ Each photo and video is examined only once. What was found is saved on this phon
 
 To clean up, tap 「整理照片」 (Clean up photos) at the top left of the home screen. It looks at photos and videos from the last 60 days that were taken during a stay, and sorts them into four groups:
 
-- 「可以整理」 (Ready): the dogs are recognized clearly or were confirmed before, and every one of them was updated after the photo was taken or has ended its stay. These are preselected, except favorites and photos you left out last time.
+- 「可以整理」 (Ready): the dogs are recognized clearly or were confirmed before, and you sent an update from this phone for every one of them after the photo was taken or has ended its stay. These are preselected, except favorites and photos you left out last time.
 - 「需要確認」 (Needs a look): it is unclear which dog it is, or there are more dogs than tags.
-- 「還在等」 (Waiting): a dog in the photo still needs an update. These can't be selected.
+- 「還在等」 (Waiting): a dog in the photo still needs an update from this phone. These can't be selected.
 - 「自己的狗」 (Own dog): your own dog is in the photo, alone or with guests, even if the match is unclear. These are kept and can't be selected; if it is a wrong match, change the tag.
 
 The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.

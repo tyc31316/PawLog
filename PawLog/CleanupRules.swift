@@ -31,10 +31,11 @@ enum CleanupGroup: Equatable {
 }
 
 enum CleanupRules {
-    /// Whether this dog no longer needs photos from that time: it was updated since, or its stay is over. Never true for your own dog.
+    /// Whether this dog no longer needs photos from that time: this phone sent an update since, or its stay is over. Never true for your own dog.
     static func isDone(_ dog: Dog, with date: Date, now: Date) -> Bool {
         if dog.isMine { return false }
-        if let last = dog.lastUpdate, last >= date { return true }
+        // An update from the other phone can't have included photos on this one.
+        if let last = dog.ownUpdate, last >= date { return true }
         return !dog.isStaying(at: now) && !dog.isUpcoming(at: now)
     }
 

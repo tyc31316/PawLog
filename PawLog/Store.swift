@@ -21,6 +21,8 @@ final class Store: ObservableObject {
         var kept: Set<String>?
         /// nil when sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
+        /// nil in files from before ownUpdate was kept.
+        var tracksOwnUpdates: Bool? = true
 
         mutating func forget(_ dogID: UUID) {
             dogs.removeAll { $0.id == dogID }
@@ -34,7 +36,7 @@ final class Store: ObservableObject {
     @Published var errorMessage: String?
     /// Incremented when a new reference photo arrives, so views reload the image.
     @Published var photoVersion = 0
-    private struct Mark { var date: Date, previous: Date? }
+    private struct Mark { var date: Date, previous: Date?, previousOwn: Date? }
     /// The latest markUpdated of each dog, for undo; forgotten when the app closes.
     @Published private var marks: [UUID: Mark] = [:]
     static let undoWindow: TimeInterval = 5 * 60
@@ -58,6 +60,11 @@ final class Store: ObservableObject {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: file.path) {
                 data = try JSONDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+                if data.tracksOwnUpdates == nil {
+                    // Older versions didn't record which phone sent the last update, so continue from there.
+                    for i in data.dogs.indices { data.dogs[i].ownUpdate = data.dogs[i].lastUpdate }
+                    data.tracksOwnUpdates = true
+                }
             }
         } catch {
             canSave = false
@@ -80,6 +87,7 @@ final class Store: ObservableObject {
             oldFiles = Set(data.dogs[i].referenceFiles)
             // The other phone may have sent an update while the edit screen was open; don't overwrite it with the old time.
             dog.lastUpdate = data.dogs[i].lastUpdate
+            dog.ownUpdate = data.dogs[i].ownUpdate
             // New dates replace an end set by hand.
             if dog.stayStart != data.dogs[i].stayStart || dog.stayEnd != data.dogs[i].stayEnd { dog.endedAt = nil }
             data.dogs[i] = dog
@@ -124,10 +132,13 @@ final class Store: ObservableObject {
     /// date is when preparation of the update began, not when it was marked done, so later photos and events are kept for next time.
     func finishUpdate(dogID: UUID, assignments: [String: Set<UUID>], at date: Date) {
         data.confirmed.merge(assignments) { _, new in new }
-        // The other phone may have sent a newer update before this one was confirmed; never move the time back.
-        if let i = data.dogs.firstIndex(where: { $0.id == dogID }), date > data.dogs[i].lastUpdate ?? .distantPast {
-            data.dogs[i].lastUpdate = date
-            mark(.update(dogID), modified: date)
+        if let i = data.dogs.firstIndex(where: { $0.id == dogID }) {
+            // The other phone may have sent a newer update before this one was confirmed; never move either time back.
+            data.dogs[i].ownUpdate = max(date, data.dogs[i].ownUpdate ?? .distantPast)
+            if date > data.dogs[i].lastUpdate ?? .distantPast {
+                data.dogs[i].lastUpdate = date
+                mark(.update(dogID), modified: date)
+            }
         }
         persist()
     }
@@ -145,9 +156,9 @@ final class Store: ObservableObject {
 
     /// Records an update sent without the update screen, as of now.
     func markUpdated(_ dogID: UUID) {
-        let previous = dog(dogID)?.lastUpdate, now = Date.now
+        let previous = dog(dogID), now = Date.now
         finishUpdate(dogID: dogID, assignments: [:], at: now)
-        marks[dogID] = Mark(date: now, previous: previous)
+        marks[dogID] = Mark(date: now, previous: previous?.lastUpdate, previousOwn: previous?.ownUpdate)
     }
 
     /// Whether the last update came from markUpdated moments ago and nothing has replaced it since.
@@ -160,6 +171,7 @@ final class Store: ObservableObject {
         guard canUndoMark(dogID), let mark = marks[dogID], let i = data.dogs.firstIndex(where: { $0.id == dogID }) else { return }
         marks[dogID] = nil
         data.dogs[i].lastUpdate = mark.previous
+        data.dogs[i].ownUpdate = mark.previousOwn
         self.mark(.update(dogID))
         persist()
     }

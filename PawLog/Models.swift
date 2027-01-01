@@ -8,7 +8,10 @@ struct Dog: Identifiable, Codable, Hashable {
     var stayStart = Calendar.current.startOfDay(for: .now)
     var stayEnd = Calendar.current.date(byAdding: .day, value: 3, to: .now) ?? .now
     var updateIntervalHours = 6
+    /// The last update sent from either phone; drives the reminder.
     var lastUpdate: Date?
+    /// The last update sent from this phone; decides which of its photos are new. Never synced, because photos stay on each phone.
+    var ownUpdate: Date?
     /// File names of the reference photos; Store manages the actual files.
     var referenceFiles: [String] = []
     /// The calendar event this dog was added from; nil if added by hand. Files from older versions don't have this field.
@@ -58,6 +61,11 @@ struct Dog: Identifiable, Codable, Hashable {
         let style = Date.FormatStyle.dateTime.month().day()
         let start = stayStart.formatted(style), end = stayEnd.formatted(style)
         return start == end ? start : "\(start) – \(end)"
+    }
+
+    /// Photos on this phone taken after this are offered for the next update. The first one looks back a day at most.
+    func photosSince(now: Date = .now) -> Date {
+        ownUpdate ?? max(stayStart, now.addingTimeInterval(-86_400))
     }
 
     var nextUpdateDue: Date {

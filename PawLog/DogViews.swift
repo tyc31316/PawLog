@@ -141,6 +141,26 @@ struct UpdateStatus: View {
     }
 }
 
+/// When this phone last sent an update, which is where picking photos starts.
+struct OwnUpdateStatus: View {
+    let dog: Dog
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "photo").accessibilityHidden(true)
+            if let last = dog.ownUpdate, now.timeIntervalSince(last) < 60 {
+                Text("自己上次更新：剛剛")
+            } else if let last = dog.ownUpdate {
+                Text("自己上次更新：\(last, format: .relative(presentation: .numeric))")
+            } else {
+                Text("自己還沒更新過")
+            }
+        }
+        .font(.subheadline).foregroundStyle(.secondary)
+    }
+}
+
 struct DogAvatar: View {
     @EnvironmentObject private var store: Store
     let dog: Dog
@@ -191,6 +211,9 @@ struct DogDetailView: View {
                 } else {
                     Section {
                         TimelineView(.periodic(from: .now, by: 60)) { UpdateStatus(dog: dog, now: $0.date) }
+                        if store.cloud != nil || dog.ownUpdate != dog.lastUpdate {
+                            TimelineView(.periodic(from: .now, by: 60)) { OwnUpdateStatus(dog: dog, now: $0.date) }
+                        }
                         Button { reviewing = true } label: {
                             HStack {
                                 Image(systemName: "photo.on.rectangle.angled").accessibilityHidden(true)
