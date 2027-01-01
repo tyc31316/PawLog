@@ -20,13 +20,13 @@ struct DogListView: View {
                 let upcoming = store.dogs.filter { $0.isUpcoming(at: now) }
                     .sorted { $0.nextArrival(after: now) < $1.nextArrival(after: now) }
                 let mine = store.dogs.filter(\.isMine)
-                let ended = store.dogs.filter { !$0.isMine && !$0.isStaying(at: now) && !$0.isUpcoming(at: now) }
+                let endedCount = store.dogs.count { $0.hasEnded(at: now) }
                 List {
                     if !staying.isEmpty {
                         Section("照顧中") {
                             ForEach(staying) { dog in
                                 let canUndo = store.canUndoMark(dog.id, now: now)
-                                row(dog, now: context.date)
+                                DogRow(dog: dog, now: context.date)
                                     // A full swipe marks the update but never undoes it, so swiping twice does no harm.
                                     .swipeActions(edge: .leading, allowsFullSwipe: !canUndo) {
                                         if canUndo {
@@ -44,7 +44,7 @@ struct DogListView: View {
                     if !upcoming.isEmpty {
                         Section("即將到來") {
                             ForEach(upcoming) { dog in
-                                row(dog, now: nil, upcoming: true)
+                                DogRow(dog: dog, upcoming: true)
                                     // A weekly dog sent home today moves here, because it comes again.
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         if dog.canResume(at: now) {
@@ -55,17 +55,12 @@ struct DogListView: View {
                         }
                     }
                     if !mine.isEmpty {
-                        Section("我的狗") { ForEach(mine) { row($0, now: nil) } }
+                        Section("我的狗") { ForEach(mine) { DogRow(dog: $0) } }
                     }
-                    if !ended.isEmpty {
-                        Section("已結束") {
-                            ForEach(ended) { dog in
-                                row(dog, now: nil)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        if dog.canResume(at: now) {
-                                            Button("恢復照顧", systemImage: "arrow.uturn.backward") { withAnimation { store.resumeStay(dog.id) } }.tint(.orange)
-                                        }
-                                    }
+                    if endedCount > 0 {
+                        Section {
+                            NavigationLink(value: EndedDogsRoute()) {
+                                Label("已結束的狗狗", systemImage: "archivebox").badge(endedCount)
                             }
                         }
                     }
@@ -79,6 +74,7 @@ struct DogListView: View {
             }
             .navigationTitle("歐拉要上班")
             .navigationDestination(for: UUID.self) { DogDetailView(dogID: $0) }
+            .navigationDestination(for: EndedDogsRoute.self) { _ in EndedDogsView() }
             .refreshable { await sync.syncNow() }
             .toolbar {
                 if sync.isAvailable {
@@ -109,8 +105,41 @@ struct DogListView: View {
             store.confirmPending()
         } notYet: { store.discardPending() }
     }
+}
 
-    private func row(_ dog: Dog, now: Date?, upcoming: Bool = false) -> some View {
+private struct EndedDogsRoute: Hashable {}
+
+/// All dogs whose stay is over, opened from the button at the bottom of the home screen.
+private struct EndedDogsView: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = max(context.date, .now)
+            let ended = store.dogs.filter { $0.hasEnded(at: now) }
+            List(ended) { dog in
+                DogRow(dog: dog)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if dog.canResume(at: now) {
+                            Button("恢復照顧", systemImage: "arrow.uturn.backward") { withAnimation { store.resumeStay(dog.id) } }.tint(.orange)
+                        }
+                    }
+            }
+            .overlay {
+                if ended.isEmpty { ContentUnavailableView("沒有已結束的狗狗", systemImage: "archivebox") }
+            }
+        }
+        .navigationTitle("已結束的狗狗")
+    }
+}
+
+private struct DogRow: View {
+    let dog: Dog
+    /// Shows how long ago the last update was; nil for dogs that are not staying.
+    var now: Date?
+    var upcoming = false
+
+    var body: some View {
         NavigationLink(value: dog.id) {
             HStack(spacing: 12) {
                 DogAvatar(dog: dog, size: 48)

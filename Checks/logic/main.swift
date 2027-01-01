@@ -39,6 +39,8 @@ var early = dog
 let noon = cal.date(from: .init(year: 2027, month: 1, day: 2, hour: 12))!
 early.endedAt = noon
 check(early.isStaying(at: noon - 1, calendar: cal) && !early.isStaying(at: noon, calendar: cal) && !early.isUpcoming(at: noon, calendar: cal), "a stay ended by hand stops at that moment")
+check(early.hasEnded(at: noon, calendar: cal) && !early.hasEnded(at: noon - 1, calendar: cal) && !dog.hasEnded(at: noon, calendar: cal) && dog.hasEnded(at: noon + 3 * 86_400, calendar: cal), "a stay has ended by hand or after its last day")
+check(!dog.hasEnded(at: dog.stayStart - 86_400, calendar: cal), "an upcoming stay has not ended")
 check(early.canResume(at: noon, calendar: cal) && !early.canResume(at: noon + 3 * 86_400, calendar: cal) && !dog.canResume(at: noon, calendar: cal), "only a stay ended early can be resumed")
 
 func stay(_ start: DateComponents, _ end: DateComponents) -> Dog {
@@ -234,6 +236,7 @@ check(weekly.isStaying(at: day(1, 6, 23), calendar: gregorian) && !weekly.isStay
 var sentHome = weekly; sentHome.endedAt = day(1, 6, 15)
 check(sentHome.isStaying(at: day(1, 6, 14), calendar: gregorian) && !sentHome.isStaying(at: day(1, 6, 16), calendar: gregorian) && sentHome.isStaying(at: day(1, 7), calendar: gregorian)
       && sentHome.canResume(at: day(1, 6, 16), calendar: gregorian) && !sentHome.canResume(at: day(1, 7), calendar: gregorian), "sending a weekly dog home only ends that day")
+check(!sentHome.hasEnded(at: day(1, 6, 16), calendar: gregorian) && !weekly.hasEnded(at: day(1, 5), calendar: gregorian) && stopping.hasEnded(at: day(1, 12), calendar: gregorian), "a weekly dog has ended only after its last visit")
 check(weekly.stayText == "每週一、三、四" && everyDay.stayText == "每天", "the weekly days are listed")
 check(weekly.reminderTimes(now: day(1, 4, 10), calendar: gregorian).prefix(3) == [day(1, 4, 15), day(1, 6, 15), day(1, 7, 15)]
       && weekly.reminderTimes(now: day(1, 4, 10), calendar: gregorian).count == Dog.remindedVisits, "a weekly dog gets a reminder for each of its next visits")

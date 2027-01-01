@@ -99,6 +99,11 @@ struct Dog: Identifiable, Codable, Hashable {
         return !isMine && date < calendar.startOfDay(for: stayStart)
     }
 
+    /// Whether the stay is over, by date or ended by hand. Never true for your own dog.
+    func hasEnded(at date: Date, calendar: Calendar = .current) -> Bool {
+        !isMine && !isStaying(at: date, calendar: calendar) && !isUpcoming(at: date, calendar: calendar)
+    }
+
     /// The dates of the stay, such as "1月3日 – 1月5日", or "每週一、三" for a weekly dog.
     var stayText: String {
         if isWeekly, let weekdays {
