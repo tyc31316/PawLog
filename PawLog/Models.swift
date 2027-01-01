@@ -28,6 +28,12 @@ struct Dog: Identifiable, Codable, Hashable {
     var weeklyEnd: Date?
     /// Days a weekly dog doesn't come although it usually would, as starts of days. Files from older versions don't have this field.
     var skippedDays: Set<Date>?
+    /// The archive entry this stay belongs to, shared by all stays of the same dog; use entryID to read it. nil if it is the dog's first. Files from older versions don't have this field.
+    var archiveID: UUID?
+    /// Visits from before the dates were changed to later ones. Files from older versions don't have this field.
+    var pastStays: [PastStay]?
+    /// The weekly visits before this day are in pastStays, because the weekdays were different then. Files from older versions don't have this field.
+    var countedFrom: DayOff?
 
     /// Whether the dog comes on fixed days every week instead of for a single stay.
     var isWeekly: Bool { weekdays != nil && !isMine }

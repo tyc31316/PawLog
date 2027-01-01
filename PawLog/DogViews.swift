@@ -330,11 +330,13 @@ struct DogEditView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var dog: Dog
-    @State private var picked: [PhotosPickerItem] = []
     @State private var added: [String] = []
     @State private var importing = false
-    @State private var problem: String?
     @State private var confirmingDelete = false
+    /// The photos copied from the archive entry chosen last.
+    @State private var copied: [String] = []
+    /// What was entered before choosing an archive entry, to go back to.
+    @State private var typed: Dog?
     /// Days you take no dogs that the stay would cover; not empty while asking whether to save anyway.
     @State private var conflicts: Set<DayOff> = []
 
@@ -346,6 +348,14 @@ struct DogEditView: View {
         NavigationStack {
             Form {
                 if isNew, !dog.isMine {
+                    let entries = ArchivedDog.all(store.dogs)
+                    if !entries.isEmpty {
+                        Section {
+                            ArchivePicker(entries: entries, selected: dog.archiveID, action: choose)
+                        } header: { Text("狗狗檔案庫") } footer: {
+                            Text(dog.archiveID == nil ? "點一下就會填好名字、照片、更新頻率和照顧須知，只要再選日期。" : "已填入之前的資料，請確認日期。再點一次可以取消。")
+                        }
+                    }
                     Section {
                         NavigationLink {
                             CalendarImportView(hint: "選一個寄養的行程", imported: Set(store.dogs.compactMap(\.calendarEventID))) { dog = $0.filling(dog) }
@@ -380,37 +390,14 @@ struct DogEditView: View {
                 } header: { Text("基本資料") } footer: {
                     if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。不接狗狗的日子會自動取消。") }
                 }
-                Section {
-                    if !dog.referenceFiles.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(dog.referenceFiles, id: \.self) { name in
-                                    ReferenceImage(url: store.referenceURL(name))
-                                        .frame(width: 84, height: 84)
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        .overlay(alignment: .topTrailing) {
-                                            Button("移除參考照片", systemImage: "xmark.circle.fill") {
-                                                dog.referenceFiles.removeAll { $0 == name }
-                                            }
-                                            .labelStyle(.iconOnly).buttonStyle(.plain).padding(4)
-                                        }
-                                }
-                            }
-                        }
-                    }
-                    PhotosPicker("加入參考照片", selection: $picked, maxSelectionCount: 8, matching: .images)
-                        .disabled(importing)
-                    if let problem { Text(problem).foregroundStyle(.red) }
-                } header: { Text("參考照片") } footer: {
-                    Text("建議 3 到 5 張、只有這隻狗、包含正面和側面。")
-                }
+                ReferencePhotosSection(files: $dog.referenceFiles, added: $added, importing: $importing)
                 if !dog.isMine {
                     Section("照顧須知") {
                         TextField("餵食、用藥、習慣", text: $dog.careNotes, axis: .vertical).lineLimit(3...8)
                     }
                 }
                 if !isNew {
-                    Button("刪除這隻狗和所有紀錄", role: .destructive) { confirmingDelete = true }
+                    Button(hasOtherStays ? "刪除這筆來訪和紀錄" : "刪除這隻狗和所有紀錄", role: .destructive) { confirmingDelete = true }
                 }
             }
             .navigationTitle(isNew ? (dog.isMine ? "新增我的狗" : "新增狗狗") : "編輯")
@@ -429,9 +416,6 @@ struct DogEditView: View {
                 }
             }
             .interactiveDismissDisabled()
-            .onChange(of: picked) { _, items in
-                if !items.isEmpty { Task { await importReferences(items) } }
-            }
             .alert("這幾天不接狗狗", isPresented: Binding(get: { !conflicts.isEmpty }, set: { if !$0 { conflicts = [] } })) {
                 Button("取消", role: .cancel) {}
                 Button("仍要儲存") { save() }
@@ -442,8 +426,36 @@ struct DogEditView: View {
                     store.delete(dog)
                     dismiss()
                 }
+            } message: {
+                if !dog.isMine {
+                    Text(hasOtherStays ? "檔案庫裡這隻狗的其他來訪會保留。" : "檔案庫裡的這隻狗和來訪紀錄也會一起刪除。只是回家了的話，不用刪除。")
+                }
             }
         }
+    }
+
+    private var hasOtherStays: Bool { store.dogs.contains { $0.id != dog.id && $0.entryID == dog.entryID } }
+
+    /// Fills in what is saved about a dog that came before, except the dates. Choosing it again takes that back.
+    private func choose(_ entry: ArchivedDog) {
+        let isChosen = dog.archiveID == entry.id
+        dog.referenceFiles.removeAll(where: copied.contains)
+        copied.forEach(store.removeReference)
+        added.removeAll(where: copied.contains)
+        copied = []
+        if let typed {
+            dog.archiveID = nil
+            dog.name = typed.name
+            dog.breed = typed.breed
+            dog.updateIntervalHours = typed.updateIntervalHours
+            dog.careNotes = typed.careNotes
+        }
+        typed = nil
+        guard !isChosen else { return }
+        typed = dog
+        copied = store.copyReferences(entry.profile.referenceFiles)
+        added += copied
+        dog = entry.filling(dog, photos: copied)
     }
 
     private func save() {
@@ -484,6 +496,45 @@ struct DogEditView: View {
         // Without this, a tap anywhere in the row would press every button in it.
         .buttonStyle(.plain)
     }
+}
+
+/// Shows, adds and removes reference photos on an edit screen.
+struct ReferencePhotosSection: View {
+    @EnvironmentObject private var store: Store
+    @Binding var files: [String]
+    /// Files written since the screen opened, to delete if it is canceled.
+    @Binding var added: [String]
+    @Binding var importing: Bool
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            if !files.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(files, id: \.self) { name in
+                            ReferenceImage(url: store.referenceURL(name))
+                                .frame(width: 84, height: 84)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(alignment: .topTrailing) {
+                                    Button("移除參考照片", systemImage: "xmark.circle.fill") { files.removeAll { $0 == name } }
+                                        .labelStyle(.iconOnly).buttonStyle(.plain).padding(4)
+                                }
+                        }
+                    }
+                }
+            }
+            PhotosPicker("加入參考照片", selection: $picked, maxSelectionCount: 8, matching: .images)
+                .disabled(importing)
+                .onChange(of: picked) { _, items in
+                    if !items.isEmpty { Task { await importReferences(items) } }
+                }
+            if let problem { Text(problem).foregroundStyle(.red) }
+        } header: { Text("參考照片") } footer: {
+            Text("建議 3 到 5 張、只有這隻狗、包含正面和側面。")
+        }
+    }
 
     private func importReferences(_ items: [PhotosPickerItem]) async {
         importing = true
@@ -494,7 +545,7 @@ struct DogEditView: View {
                let image = ImageTools.decode(data), let jpeg = ImageTools.jpeg(image),
                let name = try? store.writeReference(jpeg) {
                 added.append(name)
-                dog.referenceFiles.append(name)
+                files.append(name)
             } else { failed += 1 }
         }
         if failed > 0 { problem = "有 \(failed) 張照片無法加入。" }

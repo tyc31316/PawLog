@@ -93,11 +93,17 @@ final class Store: ObservableObject {
         var dog = dog
         dog.cancelVisits(on: daysOff)
         var oldFiles: Set<String> = []
+        // What the edit began with: the saved version, or for another stay of a known dog what the archive filled in.
+        let base = self.dog(dog.id) ?? ArchivedDog.all(data.dogs).first { $0.id == dog.entryID }?.profile
         if let i = data.dogs.firstIndex(where: { $0.id == dog.id }) {
             oldFiles = Set(data.dogs[i].referenceFiles)
             // The other phone may have sent an update while the edit screen was open; don't overwrite it with the old time.
             dog.lastUpdate = data.dogs[i].lastUpdate
             dog.ownUpdate = data.dogs[i].ownUpdate
+            dog.archiveID = data.dogs[i].archiveID
+            dog.pastStays = data.dogs[i].pastStays
+            dog.countedFrom = data.dogs[i].countedFrom
+            dog.keepVisits(of: data.dogs[i], now: .now)
             // New dates replace an end set by hand.
             if dog.hasOtherDates(than: data.dogs[i]) { dog.endedAt = nil }
             data.dogs[i] = dog
@@ -110,6 +116,12 @@ final class Store: ObservableObject {
         }
         for file in Set(dog.referenceFiles).subtracting(oldFiles) { mark(.photo(file)) }
         mark(.dog(dog.id))
+        // The name, photos, interval and care notes belong to the dog, not to one stay.
+        if let base, !dog.isMine, data.dogs.contains(where: { $0.id != dog.id && $0.entryID == dog.entryID }) {
+            applyProfile(dog, editedFrom: base, photosChanged: !samePhotos(dog.referenceFiles, base.referenceFiles)) {
+                $0.id != dog.id && $0.entryID == dog.entryID
+            }
+        }
         persist()
     }
 
@@ -150,11 +162,83 @@ final class Store: ObservableObject {
         persist()
     }
 
+    /// Makes two archive entries one, because they are the same dog.
+    func merge(_ entry: UUID, into other: UUID) {
+        changeDogs { if $0.entryID == entry { $0.archiveID = other } }
+        persist()
+    }
+
+    /// Makes a saved dog an archive entry of its own. It gets a new ID, because the others may be using the dog's own one.
+    func separate(_ dogID: UUID) {
+        changeDogs { if $0.id == dogID { $0.archiveID = UUID() } }
+        persist()
+    }
+
+    /// Changes what is known about the dog itself on all its stays, but only where the edit differs from what it began with.
+    /// Every stay gets its own copies of the photos, so the files of the edit are still the caller's.
+    func saveProfile(_ profile: Dog, editedFrom base: Dog, of entry: UUID) {
+        applyProfile(profile, editedFrom: base, photosChanged: profile.referenceFiles != base.referenceFiles) { $0.entryID == entry }
+        persist()
+    }
+
+    /// Deletes the dog with all its stays.
+    func deleteEntry(_ entry: UUID) {
+        for dog in data.dogs where dog.entryID == entry && !dog.isMine { delete(dog) }
+    }
+
+    /// Corrects the dates of one visit. Unlike new dates on the edit screen, this never keeps the old ones as another visit.
+    func changeDates(of visit: Visit, from first: Date, through last: Date) {
+        changeDogs { if $0.id == visit.dogID { $0.changeDates(of: visit, from: first, through: last) } }
+        persist()
+    }
+
+    private func applyProfile(_ profile: Dog, editedFrom base: Dog, photosChanged: Bool, to isIncluded: (Dog) -> Bool) {
+        let photos = profile.referenceFiles.map { try? Data(contentsOf: referenceURL($0)) }
+        changeDogs { dog in
+            guard isIncluded(dog), !dog.isMine else { return }
+            if profile.name != base.name { dog.name = profile.name }
+            if profile.updateIntervalHours != base.updateIntervalHours { dog.updateIntervalHours = profile.updateIntervalHours }
+            if profile.careNotes != base.careNotes { dog.careNotes = profile.careNotes }
+            // A photo may not have arrived from the other phone yet; then leave the photos rather than lose it.
+            if photosChanged, !photos.contains(nil) { setPhotos(photos.compactMap { $0 }, of: &dog) }
+        }
+    }
+
+    /// Keeps the dog's own files that already show these photos, so they aren't uploaded again.
+    private func setPhotos(_ photos: [Data], of dog: inout Dog) {
+        var own = dog.referenceFiles.map { (name: $0, data: try? Data(contentsOf: referenceURL($0))) }
+        var files: [String] = []
+        for photo in photos {
+            if let i = own.firstIndex(where: { $0.data == photo }) {
+                files.append(own.remove(at: i).name)
+            } else if let name = try? writeReference(photo) {
+                files.append(name)
+                mark(.photo(name))
+            } else {
+                errorMessage = "有照片無法儲存。"
+            }
+        }
+        for file in own {
+            removeReference(file.name)
+            mark(.photo(file.name), deleted: true)
+        }
+        dog.referenceFiles = files
+    }
+
+    private func samePhotos(_ a: [String], _ b: [String]) -> Bool {
+        a == b || a.count == b.count && zip(a, b).allSatisfy {
+            FileManager.default.contentsEqual(atPath: referenceURL($0).path, andPath: referenceURL($1).path)
+        }
+    }
+
     private func changeDogs(_ change: (inout Dog) -> Void) {
         for i in data.dogs.indices {
-            let old = data.dogs[i]
-            change(&data.dogs[i])
-            if data.dogs[i] != old { mark(.dog(old.id)) }
+            // Changed on a copy, because the change may also mark photos for upload, which is part of the same data.
+            var dog = data.dogs[i]
+            change(&dog)
+            guard dog != data.dogs[i] else { continue }
+            data.dogs[i] = dog
+            mark(.dog(dog.id))
         }
     }
 
@@ -254,6 +338,11 @@ final class Store: ObservableObject {
         let name = "ref-\(UUID().uuidString).jpg"
         try jpeg.write(to: referenceURL(name), options: .atomic)
         return name
+    }
+
+    /// Copies reference photos for another stay of the same dog. Photos that haven't arrived from the other phone yet are left out.
+    func copyReferences(_ names: [String]) -> [String] {
+        names.compactMap { name in (try? Data(contentsOf: referenceURL(name))).flatMap { try? writeReference($0) } }
     }
 
     func removeReference(_ name: String) { try? FileManager.default.removeItem(at: referenceURL(name)) }

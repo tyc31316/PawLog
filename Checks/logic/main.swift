@@ -328,4 +328,42 @@ check(canceled.canceledVisits(among: off(5, 6, 7), calendar: gregorian) == off(6
 var unchanged = guest; unchanged.cancelVisits(on: off(6), calendar: gregorian)
 var ownDog = guest; ownDog.isMine = true
 check(unchanged == guest && ownDog.newConflicts(with: off(6), replacing: nil, today: day(1, 1), calendar: gregorian).isEmpty, "single stays are never changed, and your own dog doesn't conflict")
+// The archive of guests.
+func dates(_ dog: Dog, _ now: Date) -> [Int] { dog.visits(at: now, calendar: gregorian).map { gregorian.component(.day, from: $0.first) } }
+func states(_ dog: Dog, _ now: Date) -> [Visit.State] { dog.visits(at: now, calendar: gregorian).map(\.state) }
+check(states(guest, day(1, 1)) == [.upcoming] && states(guest, day(1, 6)) == [.current] && states(guest, day(1, 9)) == [.past] && ownDog.visits(at: day(1, 6)).isEmpty, "a stay is one visit, and your own dog has none")
+check(dates(weekly, day(1, 7, 12)) == [11, 7, 6, 4] && states(weekly, day(1, 7, 12)) == [.upcoming, .current, .past, .past], "a weekly dog has a visit for each day it came")
+check(!dates(canceled, day(1, 10)).contains(6), "canceled days are not visits")
+var back = guest; back.stayStart = day(1, 20); back.stayEnd = day(1, 22); back.keepVisits(of: guest, now: day(1, 15), calendar: gregorian)
+check(dates(back, day(1, 15)) == [20, 5] && back.pastStays == [PastStay(first: DayOff(text: "2027-01-05")!, last: DayOff(text: "2027-01-08")!)], "moving a finished stay to later dates keeps the earlier visit")
+var corrected = guest; corrected.stayEnd = day(1, 9); corrected.keepVisits(of: guest, now: day(1, 15), calendar: gregorian)
+var moved = guest; moved.stayStart = day(1, 20); moved.stayEnd = day(1, 22); moved.keepVisits(of: guest, now: day(1, 2), calendar: gregorian)
+check(corrected.pastStays == nil && moved.pastStays == nil, "corrected dates and a postponed stay leave no extra visit")
+let before = dates(weekly, day(1, 15)).filter { $0 < 15 }
+var changed = weekly; changed.weekdays = [1]; changed.keepVisits(of: weekly, now: day(1, 15), calendar: gregorian)
+check(!before.isEmpty && dates(changed, day(1, 15)).filter { $0 < 15 } == before, "changing the weekdays doesn't change when the dog came before")
+var stopped = weekly; stopped.weeklyEnd = day(1, 8); var resumed = stopped; resumed.weeklyEnd = nil; resumed.keepVisits(of: stopped, now: day(1, 20), calendar: gregorian)
+check(dates(resumed, day(1, 20)).filter { $0 < 20 } == dates(stopped, day(1, 20)), "a weekly dog that comes again didn't come in between")
+var again = Dog(); again.stayStart = day(2, 1); again.stayEnd = day(2, 3)
+var saved = guest; saved.name = "Momo"; saved.updateIntervalHours = 4; saved.careNotes = "pills"; saved.referenceFiles = ["ref"]
+again = ArchivedDog.all([saved, ownDog], now: day(1, 15), calendar: gregorian)[0].filling(again, photos: ["copy"])
+check(again.name == "Momo" && again.updateIntervalHours == 4 && again.careNotes == "pills" && again.referenceFiles == ["copy"] && again.stayStart == day(2, 1) && again.id != saved.id, "a dog from the archive fills in everything but the dates")
+let other = { var dog = Dog(); dog.name = "momo "; dog.stayStart = day(1, 2); dog.stayEnd = day(1, 2); return dog }()
+let archive = ArchivedDog.all([other, saved, ownDog, again], now: day(1, 15), calendar: gregorian)
+check(archive.map(\.id) == [saved.id, other.id] && archive[0].visits.count == 2 && archive[0].visitCount == 1 && archive[0].hasSameName(as: archive[1]), "stays of one dog are one entry, and dogs that only share a name are not merged")
+again.referenceFiles = []
+check(ArchivedDog.all([saved, again], now: day(1, 15), calendar: gregorian)[0].profile.referenceFiles == ["ref"], "an entry uses the latest photos there are")
+check(Dog.onePerEntry([saved, other, again], at: day(1, 6), calendar: gregorian).map(\.id) == [saved.id, other.id] && Dog.onePerEntry([saved, again], at: day(1, 6), calendar: gregorian) { $0.id == again.id ? 1 : 0 }.map(\.id) == [again.id], "a dog with several stays is compared and listed once")
+check(untitled.filling(again).name == "Momo" && CalendarStay(id: "e", title: "Boarding", start: day(3, 1), end: day(3, 2)).filling(again).name == "Momo", "choosing an event keeps the name of a dog from the archive")
+// Correcting the dates of a visit.
+func visit(_ dog: Dog, _ now: Date, on first: Int) -> Visit { dog.visits(at: now, calendar: gregorian).first { gregorian.component(.day, from: $0.first) == first }! }
+var fixed = guest; fixed.changeDates(of: visit(guest, day(1, 15), on: 5), from: day(1, 10), through: day(1, 12), calendar: gregorian)
+check(dates(fixed, day(1, 15)) == [10] && fixed.stayEnd == day(1, 12) && fixed.pastStays == nil, "correcting a visit doesn't keep the old dates")
+var sent = guest; sent.endedAt = day(1, 6, 12); var sentEarlier = sent
+sentEarlier.changeDates(of: visit(sent, day(1, 6, 13), on: 5), from: day(1, 4), through: day(1, 6), calendar: gregorian)
+check(sentEarlier.endedAt == sent.endedAt && !sentEarlier.isStaying(at: day(1, 6, 13), calendar: gregorian) && dates(sentEarlier, day(1, 7)) == [4], "a new first day doesn't resume a stay ended by hand")
+var shifted = weekly; shifted.changeDates(of: visit(weekly, day(1, 10), on: 6), from: day(1, 5), through: day(1, 5), calendar: gregorian)
+check(dates(shifted, day(1, 10)).filter { $0 < 10 } == [7, 5, 4] && shifted.weekdays == weekly.weekdays, "one day of a weekly dog can be corrected")
+shifted.changeDates(of: visit(shifted, day(1, 10), on: 5), from: day(1, 8), through: day(1, 9), calendar: gregorian)
+check(dates(shifted, day(1, 10)).filter { $0 < 10 } == [8, 7, 4] && shifted.pastStays?.count == 1, "a kept visit can be corrected")
 exit(failed == 0 ? 0 : 1)

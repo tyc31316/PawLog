@@ -14,11 +14,11 @@ struct CalendarStay: Identifiable, Hashable {
     /// The last moment of the event. An event ending at midnight must not add another day, because whole days count.
     var lastMoment: Date { max(start, end.addingTimeInterval(-1)) }
 
-    /// The dog with the event's name and dates, as a single stay. Everything else is kept, and so is the name if the event has none.
+    /// The dog with the event's name and dates, as a single stay. Everything else is kept, and so is the name if the event has none or the dog was chosen from the archive.
     func filling(_ dog: Dog) -> Dog {
         var dog = dog
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty { dog.name = name }
+        if !name.isEmpty, dog.archiveID == nil { dog.name = name }
         dog.isMine = false
         dog.weekdays = nil
         dog.weeklyEnd = nil

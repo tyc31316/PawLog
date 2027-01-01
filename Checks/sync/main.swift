@@ -364,5 +364,55 @@ func firebaseChecks() async throws {
     let ended = await failure { _ = try await server.changes(since: nil) }
     check(ended == .signedOut && saved.sessions.last! == nil, "a session that has ended asks to sign in again")
 }
-do { try await run(); try await firebaseChecks() } catch { print("FAIL", error); failed += 1 }
+
+@MainActor func archiveChecks() async throws {
+    let base = URL.temporaryDirectory.appendingPathComponent("pawlog-archive-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: base) }
+    let server = FakeServer()
+    let a = Store(folder: base.appendingPathComponent("a")), b = Store(folder: base.appendingPathComponent("b"))
+    let folderA = base.appendingPathComponent("a")
+    a.startCloud(); b.startCloud()
+    func sync() async throws { try await a.exchange(with: server); try await b.exchange(with: server); try await a.exchange(with: server) }
+    let dayLength: TimeInterval = 86_400
+
+    var first = Dog(); first.name = "Momo"; first.stayStart = .now - 20 * dayLength; first.stayEnd = .now - 18 * dayLength
+    let ref = try a.writeReference(Data([1, 2, 3])); first.referenceFiles = [ref]; a.save(first)
+    let copies = a.copyReferences([ref, "ref-missing.jpg"])
+    let second = ArchivedDog.all(a.dogs)[0].filling(Dog(), photos: copies); a.save(second)
+    check(copies.count == 1 && copies != [ref] && ArchivedDog.all(a.dogs).count == 1, "another stay uses copies of the photos and the same entry")
+    try await sync()
+    check(ArchivedDog.all(b.dogs).map(\.visits.count) == [2], "the other phone knows both stays are the same dog")
+    a.delete(a.dog(first.id)!); try await sync()
+    check((try? Data(contentsOf: b.referenceURL(copies[0]))) == Data([1, 2, 3]) && ArchivedDog.all(b.dogs).map(\.id) == [first.id], "deleting one stay keeps the photos of the other and its entry")
+
+    var twin = Dog(); twin.name = "Momo"; twin.stayStart = .now - 9 * dayLength; twin.stayEnd = .now - 8 * dayLength; b.save(twin); try await sync()
+    check(ArchivedDog.all(a.dogs).count == 2, "dogs with the same name stay apart")
+    a.merge(a.dog(twin.id)!.entryID, into: first.id); try await sync()
+    check(ArchivedDog.all(b.dogs).count == 1, "merging syncs")
+    b.separate(twin.id); try await sync()
+    check(ArchivedDog.all(a.dogs).count == 2 && a.dogs.count == 2, "merged dogs can be separated")
+
+    let open = a.dog(twin.id)!
+    var later = open; later.stayStart = .now + 5 * dayLength; later.stayEnd = .now + 6 * dayLength; b.save(later); try await sync()
+    var renamed = open; renamed.stayStart = later.stayStart; renamed.stayEnd = later.stayEnd; renamed.name = "Momo 2"; a.save(renamed); try await sync()
+    check(b.dog(twin.id)?.name == "Momo 2" && b.dog(twin.id)?.pastStays?.count == 1, "an edit begun before keeps the visits recorded meanwhile")
+
+    a.merge(a.dog(twin.id)!.entryID, into: first.id); try await sync()
+    let entry = ArchivedDog.all(a.dogs)[0], before = entry.profile
+    var profile = before; profile.name = "Mo"; profile.careNotes = "pills"
+    let new = try a.writeReference(Data([7])); profile.referenceFiles.append(new)
+    a.saveProfile(profile, editedFrom: before, of: entry.id); a.removeReference(new); try await sync()
+    func photos(_ store: Store, _ dog: Dog) -> [Data?] { dog.referenceFiles.map { try? Data(contentsOf: store.referenceURL($0)) } }
+    let expected = before.referenceFiles.map { try? Data(contentsOf: a.referenceURL($0)) } + [Data([7])]
+    check(b.dogs.count == 2 && b.dogs.allSatisfy { $0.name == "Mo" && $0.careNotes == "pills" && photos(b, $0) == expected }, "editing a dog in the archive changes all its stays on both phones")
+    check(Set(b.dogs.flatMap(\.referenceFiles)).count == expected.count * 2 && b.dogs.contains { Set(before.referenceFiles).isSubset(of: $0.referenceFiles) }, "each stay has its own files, and those it had are kept")
+    check(b.dog(twin.id)?.stayStart == a.dog(twin.id)?.stayStart && b.dog(twin.id)?.pastStays?.count == 1, "editing a dog in the archive leaves the visits alone")
+    var one = b.dog(twin.id)!; one.updateIntervalHours = 3; one.referenceFiles.removeLast(); b.save(one); try await sync()
+    check(a.dogs.allSatisfy { $0.updateIntervalHours == 3 && photos(a, $0) == Array(expected.dropLast()) }, "editing the dog on one stay changes the others too")
+    let files = try FileManager.default.contentsOfDirectory(atPath: folderA.path).filter(SyncName.isPhoto)
+    check(Set(files) == Set(a.dogs.flatMap(\.referenceFiles)), "no photo files are left behind")
+    a.deleteEntry(entry.id); try await sync()
+    check(a.dogs.isEmpty && b.dogs.isEmpty, "deleting a dog in the archive deletes all its stays on both phones")
+}
+do { try await run(); try await archiveChecks(); try await firebaseChecks() } catch { print("FAIL", error); failed += 1 }
 exit(failed == 0 ? 0 : 1)
