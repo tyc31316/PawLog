@@ -25,6 +25,8 @@ struct Dog: Identifiable, Codable, Hashable {
     var weekdays: Set<Int>?
     /// The last day a weekly dog may come; nil if it keeps coming. Files from older versions don't have this field.
     var weeklyEnd: Date?
+    /// Days a weekly dog doesn't come although it usually would, as starts of days. Files from older versions don't have this field.
+    var skippedDays: Set<Date>?
 
     /// Whether the dog comes on fixed days every week instead of for a single stay.
     var isWeekly: Bool { weekdays != nil && !isMine }
@@ -68,14 +70,43 @@ struct Dog: Identifiable, Codable, Hashable {
     func comes(on date: Date, calendar: Calendar = .current) -> Bool {
         guard isWeekly, let weekdays, date >= calendar.startOfDay(for: stayStart) else { return false }
         if let weeklyEnd, calendar.startOfDay(for: date) > weeklyEnd { return false }
-        return weekdays.contains(calendar.component(.weekday, from: date))
+        return weekdays.contains(calendar.component(.weekday, from: date)) && !isSkipped(date, calendar: calendar)
+    }
+
+    /// Whether you canceled the weekly visit on the day of the date.
+    func isSkipped(_ date: Date, calendar: Calendar = .current) -> Bool {
+        skippedDays?.contains { calendar.isDate($0, inSameDayAs: date) } == true
+    }
+
+    /// Cancels the weekly visit on the day of the date, or takes that back.
+    mutating func setSkipped(_ skipped: Bool, on date: Date, calendar: Calendar = .current) {
+        var days = (skippedDays ?? []).filter { !calendar.isDate($0, inSameDayAs: date) }
+        if skipped { days.insert(calendar.startOfDay(for: date)) }
+        skippedDays = days.isEmpty ? nil : days
+    }
+
+    /// The days a weekly dog usually comes, canceled ones included, from the day of the date until the given number of months later.
+    func usualVisits(from date: Date, months: Int, calendar: Calendar = .current) -> [Date] {
+        var usual = self
+        usual.skippedDays = nil
+        let today = calendar.startOfDay(for: date)
+        guard let end = calendar.date(byAdding: .month, value: months, to: today) else { return [] }
+        var days = usual.comes(on: today, calendar: calendar) ? [today] : []
+        var day = today
+        while let next = usual.nextVisit(after: day, calendar: calendar), next < end {
+            days.append(next)
+            day = next
+        }
+        return days
     }
 
     /// The next day a weekly dog comes after the day of the date, as the start of the day; nil if it no longer comes.
     func nextVisit(after date: Date, calendar: Calendar = .current) -> Date? {
         guard isWeekly, let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) else { return nil }
         let first = max(tomorrow, calendar.startOfDay(for: stayStart))
-        return (0..<7).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: first) }.first { comes(on: $0, calendar: calendar) }
+        // Every canceled visit can push the next one back by a week.
+        let skipped = skippedDays?.count { $0 >= first } ?? 0
+        return (0..<7 * (skipped + 1)).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: first) }.first { comes(on: $0, calendar: calendar) }
     }
 
     /// Whether the dog has gone home since that time. A weekly dog goes home at the end of each day.

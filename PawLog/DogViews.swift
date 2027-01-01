@@ -359,6 +359,13 @@ struct DogEditView: View {
                                 DatePicker("最後一天", selection: Binding(get: { dog.weeklyEnd ?? dog.stayStart }, set: { dog.weeklyEnd = $0 }),
                                            in: dog.stayStart..., displayedComponents: .date)
                             }
+                            NavigationLink { WeeklyDaysView(dog: $dog) } label: {
+                                let skipped = dog.usualVisits(from: .now, months: WeeklyDaysView.maxMonths).count { dog.isSkipped($0) }
+                                // An empty value would leave VoiceOver without a name for the row.
+                                if skipped > 0 { LabeledContent("調整來訪日期", value: "已取消 \(skipped) 天") }
+                                else { Text("調整來訪日期") }
+                            }
+                            .disabled(dog.weekdays?.isEmpty == true)
                         } else {
                             DatePicker("開始", selection: $dog.stayStart, displayedComponents: .date)
                             DatePicker("結束", selection: $dog.stayEnd, in: dog.stayStart..., displayedComponents: .date)
@@ -367,7 +374,7 @@ struct DogEditView: View {
                     }
                 } header: { Text("基本資料") } footer: {
                     if dog.isMine { Text("沒有寄養日期，也不會提醒更新。照片隨時都會認牠，整理照片時不會放進待刪除。") }
-                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。以後不來了，就設定最後一天。") }
+                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。") }
                 }
                 Section {
                     if !dog.referenceFiles.isEmpty {
@@ -436,6 +443,7 @@ struct DogEditView: View {
         } set: { on in
             dog.weekdays = on ? [Calendar.current.component(.weekday, from: dog.stayStart)] : nil
             dog.weeklyEnd = nil
+            dog.skippedDays = nil
         }
     }
 
@@ -477,5 +485,48 @@ struct DogEditView: View {
         if failed > 0 { problem = "有 \(failed) 張照片無法加入。" }
         picked = []
         importing = false
+    }
+}
+
+/// Lists the coming visits of a weekly dog, so single days can be canceled. Changes are kept only when the edit screen is saved.
+private struct WeeklyDaysView: View {
+    /// As far as the calendar goes.
+    static let maxMonths = StayCalendar.monthsAhead
+    @Binding var dog: Dog
+    @State private var months = 3
+
+    var body: some View {
+        let days = dog.usualVisits(from: .now, months: months)
+        let byMonth = Dictionary(grouping: days) { StayCalendar.monthStart(of: $0) }
+        Form {
+            ForEach(byMonth.keys.sorted(), id: \.self) { month in
+                Section {
+                    ForEach(byMonth[month] ?? [], id: \.self) { day in
+                        let skipped = dog.isSkipped(day)
+                        Toggle(isOn: Binding { !skipped } set: { dog.setSkipped(!$0, on: day) }) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(day, format: .dateTime.month().day().weekday(.wide))
+                                    .strikethrough(skipped)
+                                    .foregroundStyle(skipped ? .secondary : .primary)
+                                if skipped { Text("已取消").font(.footnote).foregroundStyle(.orange) }
+                            }
+                        }
+                    }
+                } header: { Text(month, format: .dateTime.year().month(.wide)) }
+            }
+            if months < Self.maxMonths {
+                Section { Button("顯示更多日期") { months = min(months + 3, Self.maxMonths) } }
+            }
+        }
+        .overlay {
+            if days.isEmpty, months >= Self.maxMonths { ContentUnavailableView("沒有會來的日期", systemImage: "calendar") }
+        }
+        .safeAreaInset(edge: .top) {
+            Text("關掉不會來的日期，回上一頁按「儲存」才會生效。")
+                .font(.footnote).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity).padding(.vertical, 8).background(.bar)
+        }
+        .navigationTitle("調整來訪日期")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

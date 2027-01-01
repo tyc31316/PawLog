@@ -259,6 +259,21 @@ check(weekly.hasLeft(since: day(1, 4, 12), now: day(1, 6, 10), calendar: gregori
 var afternoon = weekly; afternoon.stayStart = day(1, 4, 14)
 check(afternoon.reminderTimes(now: day(1, 4, 8), calendar: gregorian) == weekly.reminderTimes(now: day(1, 4, 8), calendar: gregorian) && afternoon.isStaying(at: day(1, 4, 8), calendar: gregorian), "an arrival time saved by an older version is ignored")
 
+// Comes on Wednesdays; the one on January 13 is canceled.
+var wednesdays = stay(day(1, 6), day(1, 6)); wednesdays.weekdays = [4]; wednesdays.setSkipped(true, on: day(1, 13, 15), calendar: gregorian)
+check(!wednesdays.isStaying(at: day(1, 13, 10), calendar: gregorian) && !wednesdays.isOnCalendar(day(1, 13), calendar: gregorian) && wednesdays.nextVisit(after: day(1, 6), calendar: gregorian) == day(1, 20)
+      && !wednesdays.hasEnded(at: day(1, 13), calendar: gregorian), "a canceled day is left out and the next visit is the one after it")
+check(wednesdays.reminderTimes(now: day(1, 6, 10), calendar: gregorian).prefix(2) == [day(1, 6, 15), day(1, 20, 15)], "no reminder on a canceled day")
+check(wednesdays.usualVisits(from: day(1, 6, 12), months: 1, calendar: gregorian) == [day(1, 6), day(1, 13), day(1, 20), day(1, 27), day(2, 3)], "canceled days are still offered for editing")
+var manySkipped = wednesdays; for d in [6, 13, 20, 27] { manySkipped.setSkipped(true, on: day(1, d), calendar: gregorian) }
+check(manySkipped.nextVisit(after: day(1, 1), calendar: gregorian) == day(2, 3), "several canceled days in a row are skipped")
+manySkipped.weeklyEnd = day(1, 27)
+check(manySkipped.hasEnded(at: day(1, 5), calendar: gregorian), "a weekly dog has ended if all remaining days are canceled")
+check((try? JSONDecoder().decode(Dog.self, from: JSONEncoder().encode(wednesdays))) == wednesdays, "canceled days are saved")
+wednesdays.setSkipped(false, on: day(1, 13), calendar: gregorian)
+check(wednesdays.skippedDays == nil && wednesdays.comes(on: day(1, 13), calendar: gregorian), "a canceled day can be restored")
+check((try? JSONDecoder().decode(Dog.self, from: JSONEncoder().encode(stopping))) == stopping && (try? JSONDecoder().decode(Dog.self, from: oldFile))?.isWeekly == false, "weekly days are saved, and dogs from older versions have none")
+
 final class FakeCenter: ReminderCenter {
     var pending: [String] = [], asked = 0
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { asked += 1; return true }

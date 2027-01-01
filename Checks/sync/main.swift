@@ -57,7 +57,7 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
     a.finishUpdate(dogID: momo.id, assignments: ["local": [momo.id]], at: t)
     try await syncA()
     check(a.cloud == nil && server.items.isEmpty, "nothing is tracked or sent while sync is off")
-    var kuro = Dog(); kuro.name = "Kuro"; kuro.weekdays = [2, 4]; b.save(kuro)
+    var kuro = Dog(); kuro.name = "Kuro"; kuro.weekdays = [2, 4]; kuro.setSkipped(true, on: t); b.save(kuro)
     var ola = Dog(); ola.name = "Ola"; ola.isMine = true; b.save(ola)
 
     a.startCloud(); try await syncA()
@@ -67,7 +67,7 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
     try await syncA()
     check(Set(a.dogs.map(\.name)) == ["Momo", "Kuro", "Ola"] && Set(b.dogs.map(\.name)) == ["Momo", "Kuro", "Ola"], "data from before syncing is merged")
     check(a.dog(ola.id)?.isMine == true && a.dog(kuro.id)?.isMine == false, "your own dog is known on both phones")
-    check(a.dog(kuro.id)?.weekdays == [2, 4], "weekly days are known on both phones")
+    check(a.dog(kuro.id)?.weekdays == [2, 4] && a.dog(kuro.id)?.isSkipped(t) == true, "weekly days and canceled days are known on both phones")
     check(b.events(for: momo.id).count == 1 && b.dog(momo.id)?.lastUpdate == t, "events and update times arrive even out of order")
     check((try? Data(contentsOf: b.referenceURL(ref))) == Data([1, 2, 3]) && server.images == 1, "reference photos sync and are downloaded once")
     check(b.confirmed.isEmpty, "photo assignments stay on the device")
