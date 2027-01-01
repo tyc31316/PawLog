@@ -7,6 +7,11 @@ extension Dog {
         let last = calendar.startOfDay(for: min(stayEnd, endedAt ?? stayEnd))
         return first...max(first, last)
     }
+
+    /// Whether the dog is drawn on that day, given as the start of the day.
+    func isOnCalendar(_ day: Date, calendar: Calendar = .current) -> Bool {
+        isWeekly ? comes(on: day, calendar: calendar) : !isMine && stayDays(calendar: calendar).contains(day)
+    }
 }
 
 /// Lays out stays on a month grid.
@@ -21,9 +26,18 @@ enum StayCalendar {
         /// Whether the stay really begins or ends here, rather than continuing in another week.
         var isStart: Bool
         var isEnd: Bool
-        var id: UUID { dogID }
-        /// Whether the dog arrives or leaves during this week.
-        var isChange: Bool { isStart || isEnd }
+        /// A weekly dog can have several bars in one week.
+        var id: String { "\(dogID)-\(columns.lowerBound)" }
+    }
+
+    /// How many months after the current one can be shown.
+    static let monthsAhead = 12
+
+    /// The days that can be shown: from the start of this month to the last day of the month a year from now.
+    static func range(today: Date, calendar: Calendar = .current) -> ClosedRange<Date> {
+        let first = monthStart(of: today, calendar: calendar)
+        let end = calendar.date(byAdding: DateComponents(month: monthsAhead + 1, day: -1), to: first) ?? first
+        return first...max(first, end)
     }
 
     static func monthStart(of date: Date, calendar: Calendar = .current) -> Date {
@@ -47,37 +61,36 @@ enum StayCalendar {
     /// The dogs staying on the day, earliest arrival first.
     static func dogs(_ dogs: [Dog], on day: Date, calendar: Calendar = .current) -> [Dog] {
         let day = calendar.startOfDay(for: day)
-        return sorted(dogs.filter { $0.stayDays(calendar: calendar).contains(day) }, calendar: calendar)
+        return sorted(dogs.filter { $0.isOnCalendar(day, calendar: calendar) }, calendar: calendar)
     }
 
-    /// One bar per dog staying during the week, placed so that bars on the same lane never overlap.
-    /// Dogs arriving or leaving come first; dogs staying the whole week fill the lanes below them.
+    /// A bar for each run of days a dog is here during the week, placed so that bars on the same lane never overlap.
     static func bars(_ dogs: [Dog], week: [Date], calendar: Calendar = .current) -> [Bar] {
-        guard let first = week.first, let last = week.last else { return [] }
-        var lastColumns: [Int] = []
-        let bars = sorted(dogs, calendar: calendar).compactMap { dog -> Bar? in
-            let days = dog.stayDays(calendar: calendar)
-            guard let start = week.firstIndex(where: days.contains), let end = week.lastIndex(where: days.contains) else { return nil }
-            return Bar(dogID: dog.id, columns: start...end, lane: 0,
-                       isStart: days.lowerBound >= first, isEnd: days.upperBound <= last)
+        guard let first = week.first, let last = week.last,
+              let before = calendar.date(byAdding: .day, value: -1, to: first),
+              let after = calendar.date(byAdding: .day, value: 1, to: last) else { return [] }
+        var bars: [(order: Int, bar: Bar)] = []
+        for (order, dog) in sorted(dogs, calendar: calendar).enumerated() {
+            let here = week.map { dog.isOnCalendar($0, calendar: calendar) }
+            var column = 0
+            while column < here.count {
+                guard here[column] else { column += 1; continue }
+                let start = column
+                while column < here.count, here[column] { column += 1 }
+                bars.append((order, Bar(dogID: dog.id, columns: start...(column - 1), lane: 0,
+                                        isStart: start > 0 || !dog.isOnCalendar(before, calendar: calendar),
+                                        isEnd: column < here.count || !dog.isOnCalendar(after, calendar: calendar))))
+            }
         }
-        return (bars.filter(\.isChange) + bars.filter { !$0.isChange }).map { bar in
+        var lastColumns: [Int] = []
+        // Going from left to right fills gaps, so a week never needs more lanes than its busiest day has dogs.
+        return bars.sorted { ($0.bar.columns.lowerBound, $0.order) < ($1.bar.columns.lowerBound, $1.order) }.map { _, bar in
             var bar = bar
             bar.lane = lastColumns.firstIndex { $0 < bar.columns.lowerBound } ?? lastColumns.count
             if bar.lane == lastColumns.count { lastColumns.append(bar.columns.upperBound) }
             else { lastColumns[bar.lane] = bar.columns.upperBound }
             return bar
         }
-    }
-
-    /// How many lanes to draw; dogs on the lanes below are counted as "+n" on one extra line.
-    /// Aims for maxLines lines in total, but never hides a dog that arrives or leaves during the week.
-    static func shownLanes(_ bars: [Bar], maxLines: Int) -> Int {
-        let total = (bars.map(\.lane).max() ?? -1) + 1
-        let needed = (bars.filter(\.isChange).map(\.lane).max() ?? -1) + 1
-        let shown = max(needed, maxLines - 1)
-        // A single remaining lane fits on the line "+n" would take.
-        return total <= shown + 1 ? total : shown
     }
 
     /// Leaves out your own dog, which has no stay.

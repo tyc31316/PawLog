@@ -19,14 +19,16 @@ enum Reminders {
         guard dogs.contains(where: { !$0.isMine }) else { return }
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
         for dog in dogs {
-            let wait = dog.nextUpdateDue.timeIntervalSinceNow
-            guard wait > 0, dog.isStaying(at: dog.nextUpdateDue) else { continue }
+            let now = Date.now
             let content = UNMutableNotificationContent()
             content.title = "該更新 \(dog.name) 了"
             content.body = "距離上次更新已經 \(dog.updateIntervalHours) 小時，挑幾張照片傳給主人吧。"
             content.sound = .default
-            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
-            try? await center.add(UNNotificationRequest(identifier: dog.id.uuidString, content: content, trigger: trigger))
+            for (i, due) in dog.reminderTimes(now: now).enumerated() {
+                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: due.timeIntervalSince(now), repeats: false)
+                let id = i == 0 ? dog.id.uuidString : "\(dog.id.uuidString)-\(i)"
+                try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+            }
         }
     }
 }
