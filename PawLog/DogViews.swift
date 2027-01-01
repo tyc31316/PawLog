@@ -18,15 +18,15 @@ struct DogListView: View {
                 let staying = store.dogs.filter { $0.isStaying(at: now) }
                     .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
                 let upcoming = store.dogs.filter { $0.isUpcoming(at: now) }
-                    .sorted { $0.stayStart < $1.stayStart }
+                    .sorted { $0.nextArrival(after: now) < $1.nextArrival(after: now) }
                 let mine = store.dogs.filter(\.isMine)
-                let ended = store.dogs.filter { !$0.isMine && !$0.isStaying(at: now) && !$0.isUpcoming(at: now) }
+                let endedCount = store.dogs.count { $0.hasEnded(at: now) }
                 List {
                     if !staying.isEmpty {
                         Section("照顧中") {
                             ForEach(staying) { dog in
                                 let canUndo = store.canUndoMark(dog.id, now: now)
-                                row(dog, now: context.date)
+                                DogRow(dog: dog, now: context.date)
                                     // A full swipe marks the update but never undoes it, so swiping twice does no harm.
                                     .swipeActions(edge: .leading, allowsFullSwipe: !canUndo) {
                                         if canUndo {
@@ -42,20 +42,25 @@ struct DogListView: View {
                         }
                     }
                     if !upcoming.isEmpty {
-                        Section("即將到來") { ForEach(upcoming) { row($0, now: nil, upcoming: true) } }
-                    }
-                    if !mine.isEmpty {
-                        Section("我的狗") { ForEach(mine) { row($0, now: nil) } }
-                    }
-                    if !ended.isEmpty {
-                        Section("已結束") {
-                            ForEach(ended) { dog in
-                                row(dog, now: nil)
+                        Section("即將到來") {
+                            ForEach(upcoming) { dog in
+                                DogRow(dog: dog, upcoming: true)
+                                    // A weekly dog sent home today moves here, because it comes again.
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         if dog.canResume(at: now) {
                                             Button("恢復照顧", systemImage: "arrow.uturn.backward") { withAnimation { store.resumeStay(dog.id) } }.tint(.orange)
                                         }
                                     }
+                            }
+                        }
+                    }
+                    if !mine.isEmpty {
+                        Section("我的狗") { ForEach(mine) { DogRow(dog: $0) } }
+                    }
+                    if endedCount > 0 {
+                        Section {
+                            NavigationLink(value: EndedDogsRoute()) {
+                                Label("已結束的狗狗", systemImage: "archivebox").badge(endedCount)
                             }
                         }
                     }
@@ -69,6 +74,7 @@ struct DogListView: View {
             }
             .navigationTitle("歐拉要上班")
             .navigationDestination(for: UUID.self) { DogDetailView(dogID: $0) }
+            .navigationDestination(for: EndedDogsRoute.self) { _ in EndedDogsView() }
             .refreshable { await sync.syncNow() }
             .toolbar {
                 if sync.isAvailable {
@@ -99,8 +105,41 @@ struct DogListView: View {
             store.confirmPending()
         } notYet: { store.discardPending() }
     }
+}
 
-    private func row(_ dog: Dog, now: Date?, upcoming: Bool = false) -> some View {
+private struct EndedDogsRoute: Hashable {}
+
+/// All dogs whose stay is over, opened from the button at the bottom of the home screen.
+private struct EndedDogsView: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = max(context.date, .now)
+            let ended = store.dogs.filter { $0.hasEnded(at: now) }
+            List(ended) { dog in
+                DogRow(dog: dog)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if dog.canResume(at: now) {
+                            Button("恢復照顧", systemImage: "arrow.uturn.backward") { withAnimation { store.resumeStay(dog.id) } }.tint(.orange)
+                        }
+                    }
+            }
+            .overlay {
+                if ended.isEmpty { ContentUnavailableView("沒有已結束的狗狗", systemImage: "archivebox") }
+            }
+        }
+        .navigationTitle("已結束的狗狗")
+    }
+}
+
+private struct DogRow: View {
+    let dog: Dog
+    /// Shows how long ago the last update was; nil for dogs that are not staying.
+    var now: Date?
+    var upcoming = false
+
+    var body: some View {
         NavigationLink(value: dog.id) {
             HStack(spacing: 12) {
                 DogAvatar(dog: dog, size: 48)
@@ -311,12 +350,25 @@ struct DogEditView: View {
                     TextField("品種", text: $dog.breed)
                     Toggle("這是我自己的狗", isOn: $dog.isMine.animation())
                     if !dog.isMine {
-                        DatePicker("開始", selection: $dog.stayStart, displayedComponents: .date)
-                        DatePicker("結束", selection: $dog.stayEnd, in: dog.stayStart..., displayedComponents: .date)
+                        Toggle("每週固定會來", isOn: weekly.animation())
+                        if dog.isWeekly {
+                            weekdayPicker
+                            DatePicker("從哪天開始", selection: $dog.stayStart, displayedComponents: .date)
+                            DatePicker("幾點來", selection: $dog.stayStart, displayedComponents: .hourAndMinute)
+                            Toggle("設定最後一天", isOn: hasWeeklyEnd.animation())
+                            if dog.weeklyEnd != nil {
+                                DatePicker("最後一天", selection: Binding(get: { dog.weeklyEnd ?? dog.stayStart }, set: { dog.weeklyEnd = $0 }),
+                                           in: dog.stayStart..., displayedComponents: .date)
+                            }
+                        } else {
+                            DatePicker("開始", selection: $dog.stayStart, displayedComponents: .date)
+                            DatePicker("結束", selection: $dog.stayEnd, in: dog.stayStart..., displayedComponents: .date)
+                        }
                         Stepper("每 \(dog.updateIntervalHours) 小時更新", value: $dog.updateIntervalHours, in: 1...24)
                     }
                 } header: { Text("基本資料") } footer: {
                     if dog.isMine { Text("沒有寄養日期，也不會提醒更新。照片隨時都會認牠，整理照片時不會放進待刪除。") }
+                    else if dog.isWeekly { Text("會標在行事曆上未來一年的這幾天。以後不來了，就設定最後一天。") }
                 }
                 Section {
                     if !dog.referenceFiles.isEmpty {
@@ -358,10 +410,11 @@ struct DogEditView: View {
                     Button("儲存") {
                         added.filter { !dog.referenceFiles.contains($0) }.forEach(store.removeReference)
                         dog.stayEnd = max(dog.stayStart, dog.stayEnd)
+                        dog.weeklyEnd = dog.weeklyEnd.map { max(dog.stayStart, $0) }
                         store.save(dog)
                         dismiss()
                     }
-                    .disabled(importing || dog.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(importing || dog.name.trimmingCharacters(in: .whitespaces).isEmpty || (dog.isWeekly && dog.weekdays?.isEmpty == true))
                 }
             }
             .interactiveDismissDisabled()
@@ -376,6 +429,43 @@ struct DogEditView: View {
                 }
             }
         }
+    }
+
+    private var weekly: Binding<Bool> {
+        Binding {
+            dog.weekdays != nil
+        } set: { on in
+            let calendar = Calendar.current
+            dog.weekdays = on ? [calendar.component(.weekday, from: dog.stayStart)] : nil
+            dog.weeklyEnd = nil
+            // A start without a time would make the first update due early in the morning.
+            if on, dog.stayStart == calendar.startOfDay(for: dog.stayStart) {
+                dog.stayStart = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dog.stayStart) ?? dog.stayStart
+            }
+        }
+    }
+
+    private var hasWeeklyEnd: Binding<Bool> {
+        Binding { dog.weeklyEnd != nil } set: { dog.weeklyEnd = $0 ? max(dog.stayStart, .now) : nil }
+    }
+
+    private var weekdayPicker: some View {
+        HStack(spacing: 6) {
+            ForEach(Dog.weekOrder, id: \.self) { weekday in
+                let isOn = dog.weekdays?.contains(weekday) == true
+                Button { dog.weekdays?.formSymmetricDifference([weekday]) } label: {
+                    Text(Dog.weekdayName(weekday))
+                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary), in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("星期\(Dog.weekdayName(weekday))")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        // Without this, a tap anywhere in the row would press every button in it.
+        .buttonStyle(.plain)
     }
 
     private func importReferences(_ items: [PhotosPickerItem]) async {

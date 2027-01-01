@@ -36,7 +36,7 @@ enum CleanupRules {
         if dog.isMine { return false }
         // An update from the other phone can't have included photos on this one.
         if let last = dog.ownUpdate, last >= date { return true }
-        return !dog.isStaying(at: now) && !dog.isUpcoming(at: now)
+        return dog.hasLeft(since: date, now: now)
     }
 
     static func group(_ photo: CleanupPhoto, dogs: [Dog], now: Date) -> CleanupGroup {

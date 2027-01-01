@@ -89,7 +89,9 @@ final class Store: ObservableObject {
             dog.lastUpdate = data.dogs[i].lastUpdate
             dog.ownUpdate = data.dogs[i].ownUpdate
             // New dates replace an end set by hand.
-            if dog.stayStart != data.dogs[i].stayStart || dog.stayEnd != data.dogs[i].stayEnd { dog.endedAt = nil }
+            let old = data.dogs[i]
+            if dog.stayStart != old.stayStart || dog.stayEnd != old.stayEnd
+                || dog.weekdays != old.weekdays || dog.weeklyEnd != old.weeklyEnd { dog.endedAt = nil }
             data.dogs[i] = dog
         } else {
             data.dogs.append(dog)

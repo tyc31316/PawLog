@@ -38,17 +38,26 @@ enum PhotoLibrary {
             .filter { !$0.mediaSubtypes.contains(.videoScreenRecording) }
     }
 
-    /// Still frames sampled from a video; empty if it can't be read. Videos only in iCloud are fetched in a smaller version.
-    static func frames(for asset: PHAsset) async -> [CGImage] {
+    /// nil if it can't be read. Videos only in iCloud are fetched in a smaller version.
+    static func video(for asset: PHAsset) async -> AVAsset? {
         let options = PHVideoRequestOptions()
         options.isNetworkAccessAllowed = true
         options.deliveryMode = .mediumQualityFormat
-        let video: AVAsset? = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
                 continuation.resume(returning: video)
             }
         }
-        guard let video else { return [] }
+    }
+
+    static func video(forID id: String) async -> AVAsset? {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return nil }
+        return await video(for: asset)
+    }
+
+    /// Still frames sampled from a video; empty if it can't be read.
+    static func frames(for asset: PHAsset) async -> [CGImage] {
+        guard let video = await video(for: asset) else { return [] }
         return await VideoTools.frames(of: video)
     }
 
