@@ -47,13 +47,13 @@ struct StayCalendarView: View {
         HStack {
             Button { moveMonth(by: -1, today: today) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 36).contentShape(Rectangle()) }
                 .accessibilityLabel("上個月")
-                .disabled(month(-1, today: today) == nil)
+                .disabled(monthStart(-1, today: today) == nil)
             Spacer()
             Text(selected, format: .dateTime.year().month(.wide)).font(.headline)
             Spacer()
             Button { moveMonth(by: 1, today: today) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 36).contentShape(Rectangle()) }
                 .accessibilityLabel("下個月")
-                .disabled(month(1, today: today) == nil)
+                .disabled(monthStart(1, today: today) == nil)
         }
     }
 
@@ -109,12 +109,12 @@ struct StayCalendarView: View {
 
     /// Shows another month, selecting today if it is in that month and the first day otherwise.
     private func moveMonth(by months: Int, today: Date) {
-        guard let month = month(months, today: today) else { return }
+        guard let month = monthStart(months, today: today) else { return }
         selected = calendar.isDate(month, equalTo: today, toGranularity: .month) ? today : month
     }
 
     /// The start of the month that many months from the one shown; nil if the calendar doesn't go that far.
-    private func month(_ months: Int, today: Date) -> Date? {
+    private func monthStart(_ months: Int, today: Date) -> Date? {
         calendar.date(byAdding: .month, value: months, to: StayCalendar.monthStart(of: selected))
             .flatMap { StayCalendar.range(today: today).contains($0) ? $0 : nil }
     }
