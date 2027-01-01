@@ -1,3 +1,4 @@
+import AVFoundation
 import Photos
 import SwiftUI
 import Vision
@@ -132,7 +133,12 @@ struct ReviewView: View {
     @State private var startedAt = Date.now
     @State private var leftApp = false
     @State private var askingIfSent = false
+    /// The video being previewed.
+    @State private var previewing: VideoID?
+    @State private var player: AVPlayer?
     let dog: Dog
+
+    private struct VideoID: Identifiable { let id: String }
 
     var body: some View {
         NavigationStack {
@@ -150,6 +156,22 @@ struct ReviewView: View {
             .navigationTitle("更新 \(dog.name)")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("關閉") { dismiss() } } }
         }
+        .sheet(item: $previewing, onDismiss: {
+            player?.pause()
+            player = nil
+            askIfSent()
+        }) { video in
+            // Looked up each time, so the name changes along with the tags.
+            if let photo = model.photos.first(where: { $0.id == video.id }) {
+                VideoPreview(id: photo.id, date: photo.date, player: $player) {
+                    HStack {
+                        Text("這是誰？").foregroundStyle(.secondary)
+                        Spacer()
+                        tagMenu(photo)
+                    }
+                }
+            }
+        }
         .alert("照片和影片沒能放進相簿", isPresented: Binding(get: { albumError != nil }, set: { if !$0 { albumError = nil } })) {
             Button("仍要打開 Rover", action: handOff)
             Button("取消", role: .cancel) {}
@@ -163,10 +185,7 @@ struct ReviewView: View {
         .onChange(of: scenePhase) {
             // Only .background means the app was left; .inactive also happens for Control Center or a system prompt.
             if scenePhase == .background { leftApp = true }
-            else if scenePhase == .active, leftApp {
-                leftApp = false
-                askingIfSent = store.pending != nil
-            }
+            else if scenePhase == .active { askIfSent() }
         }
         // Closing this screen without confirming gives up this update, so it is not asked about again.
         .onDisappear {
@@ -191,7 +210,7 @@ struct ReviewView: View {
                     Label($0, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
                 }
                 Text("可能是 \(dog.name)（已選 \(model.selected.count) 個）").font(.headline)
-                Text("點照片或影片選取，標籤不對也可以直接選。想改標籤時，用下方的名字選單。").font(.footnote).foregroundStyle(.secondary)
+                Text("點照片或影片選取，標籤不對也可以直接選。想改標籤時，用下方的名字選單。點影片中間的播放鍵可以先看內容。").font(.footnote).foregroundStyle(.secondary)
                 if mine.isEmpty { Text("這段時間沒有找到牠的照片或影片。").foregroundStyle(.secondary) }
                 grid(mine)
                 if !rest.isEmpty {
@@ -241,17 +260,40 @@ struct ReviewView: View {
                     PhotoTile(image: photo.image, date: photo.date, duration: photo.duration, isSelected: isSelected) {
                         model.selected.formSymmetricDifference([photo.id])
                     }
-                    Menu {
-                        ForEach(store.dogs) { other in
-                            Button { model.toggle(other.id, on: photo.id, current: dog.id) } label: {
-                                if photo.dogIDs.contains(other.id) { Label(other.name, systemImage: "checkmark") }
-                                else { Text(other.name) }
-                            }
-                        }
-                    } label: { Text(label(photo)).font(.caption).lineLimit(1) }
+                    .overlay { if photo.duration != nil { playButton(photo) } }
+                    tagMenu(photo).font(.caption)
                 }
             }
         }
+    }
+
+    /// Asks after coming back to the app. An alert can't appear over the video preview, so it then waits until that closes.
+    private func askIfSent() {
+        guard leftApp, previewing == nil else { return }
+        leftApp = false
+        askingIfSent = store.pending != nil
+    }
+
+    /// Covers only the middle of the tile, so tapping elsewhere still selects the video.
+    private func playButton(_ photo: ReviewPhoto) -> some View {
+        Button { previewing = VideoID(id: photo.id) } label: {
+            Image(systemName: "play.circle.fill").font(.largeTitle)
+                .foregroundStyle(.white, .black.opacity(0.55))
+                .frame(width: 48, height: 48).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(working)
+        .accessibilityLabel("播放影片，\(photo.date.formatted(date: .omitted, time: .shortened))")
+    }
+
+    private func tagMenu(_ photo: ReviewPhoto) -> some View {
+        Menu {
+            ForEach(store.dogs) { other in
+                Button { model.toggle(other.id, on: photo.id, current: dog.id) } label: {
+                    if photo.dogIDs.contains(other.id) { Label(other.name, systemImage: "checkmark") }
+                    else { Text(other.name) }
+                }
+            }
+        } label: { Text(label(photo)).lineLimit(1) }
     }
 
     private func label(_ photo: ReviewPhoto) -> String {

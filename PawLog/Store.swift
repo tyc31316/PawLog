@@ -81,7 +81,9 @@ final class Store: ObservableObject {
             // The other phone may have sent an update while the edit screen was open; don't overwrite it with the old time.
             dog.lastUpdate = data.dogs[i].lastUpdate
             // New dates replace an end set by hand.
-            if dog.stayStart != data.dogs[i].stayStart || dog.stayEnd != data.dogs[i].stayEnd { dog.endedAt = nil }
+            let old = data.dogs[i]
+            if dog.stayStart != old.stayStart || dog.stayEnd != old.stayEnd
+                || dog.weekdays != old.weekdays || dog.weeklyEnd != old.weeklyEnd { dog.endedAt = nil }
             data.dogs[i] = dog
         } else {
             data.dogs.append(dog)

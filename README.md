@@ -31,9 +31,11 @@ Tap the calendar button to add dogs from Apple Calendar: choose events from the 
 
 For your own dog, turn on 「這是我自己的狗」 (This is my own dog) when adding or editing it, and add reference photos. It has no stay dates, updates or reminders, is not on the calendar, and is listed under 「我的狗」 (My dogs). It is compared with every photo regardless of the date, so it is recognized instead of being taken for a guest.
 
-The 「行事曆」 (Calendar) tab shows a month with a bar for each dog's stay. Tap a day to list its dogs and see who arrives or leaves; swipe or use the arrows to change months. A stay ended early stops on the day you ended it. When a week is too full, dogs staying the whole week are counted as "+n"; dogs arriving or leaving that week are always shown. It shows the dogs in this app, not other Apple Calendar events.
+For a dog that comes every week, turn on 「每週固定會來」 (Comes every week) when adding or editing it, and choose the days, the first day and the arrival time. It is marked on the calendar on all those days. Its update timer starts over when it arrives, and reminders are set for its next 7 visits; opening the app sets further ones. Between visits it is listed under 「即將到來」. Ending its stay by swiping left only ends that day. When it stops coming, set a last day. If you sync two phones, update the app on both, because an older version drops the weekly days when it edits the dog.
 
-Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used.
+The 「行事曆」 (Calendar) tab shows a month with a bar for each dog's stay. Tap a day to list its dogs and see who arrives or leaves; swipe or use the arrows to change months. A stay ended early stops on the day you ended it. Every dog is shown, so busy weeks get taller. The calendar goes from this month to the same month next year. It shows the dogs in this app, not other Apple Calendar events.
+
+Videos are checked too: the app samples 6 frames from each video, recognizes the dogs in every frame and merges the results. It checks the newest 20 videos, skips screen recordings, and preselects at most one video per update. The sound is not used. On the update screen, tap the play button on a video to watch it in the app and correct its dog tags there.
 
 The update text is written in English by Apple's on-device model from the selected photos and videos (at most 5, with 3 frames per video); nothing is sent to a server. Logged events are not given to the AI but listed below its text exactly as recorded. This needs iOS 27 and an iPhone with Apple Intelligence turned on; otherwise the update starts from a fixed template. After changing the selection, tap 「用 AI 重寫」 (Rewrite with AI), which replaces the current text. The simulator uses the Mac's model, so writing from photos fails there if the Mac's macOS is older than 27.
 
@@ -54,7 +56,7 @@ To clean up, tap 「整理照片」 (Clean up photos) at the top left of the hom
 
 The selected ones are added to the 「待刪除」 (To delete) album. The app never deletes photos; do that yourself in Photos.
 
-To end a stay early, swipe left on a dog under 「照顧中」; swiping all the way does it at once. The dog leaves the home screen, its reminders stop, and its photos no longer wait for an update on the cleanup screen. 「已結束的狗狗」 (Ended dogs) at the bottom of the home screen opens the list of all dogs whose stay is over. Until the planned end date has passed, swipe left on a dog there and tap 「恢復照顧」 (Resume) to take this back. Changing the stay's dates also does.
+To end a stay early, swipe left on a dog under 「照顧中」; swiping all the way does it at once. The dog leaves the home screen (a weekly dog moves to 「即將到來」 until its next visit), its reminders stop, and its photos no longer wait for an update on the cleanup screen. 「已結束的狗狗」 (Ended dogs) at the bottom of the home screen opens the list of all dogs whose stay is over. Until the planned end date has passed, swipe left on a dog there and tap 「恢復照顧」 (Resume) to take this back. Changing the stay's dates also does.
 
 `Checks/` contains check programs that don't need Xcode and are not bundled into the app.
 How lenient matching is can be adjusted with `clearRatio` in `PawLog/PhotoMatcher.swift`.
