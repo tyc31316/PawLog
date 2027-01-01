@@ -264,6 +264,13 @@ var wednesdays = stay(day(1, 6), day(1, 6)); wednesdays.weekdays = [4]; wednesda
 check(!wednesdays.isStaying(at: day(1, 13, 10), calendar: gregorian) && !wednesdays.isOnCalendar(day(1, 13), calendar: gregorian) && wednesdays.nextVisit(after: day(1, 6), calendar: gregorian) == day(1, 20)
       && !wednesdays.hasEnded(at: day(1, 13), calendar: gregorian), "a canceled day is left out and the next visit is the one after it")
 check(wednesdays.reminderTimes(now: day(1, 6, 10), calendar: gregorian).prefix(2) == [day(1, 6, 15), day(1, 20, 15)], "no reminder on a canceled day")
+check(!wednesdays.isListedAsUpcoming(at: day(1, 7), calendar: gregorian) && !wednesdays.isListedAsUpcoming(at: day(1, 12, 23), calendar: gregorian) && wednesdays.isListedAsUpcoming(at: day(1, 13), calendar: gregorian)
+      && !wednesdays.isListedAsUpcoming(at: day(1, 20), calendar: gregorian), "a weekly dog is listed as upcoming only within 7 days of its visit")
+var wentHome = wednesdays; wentHome.endedAt = day(1, 6, 15)
+check(wentHome.isListedAsUpcoming(at: day(1, 6, 16), calendar: gregorian) && !wentHome.isListedAsUpcoming(at: day(1, 7), calendar: gregorian), "a weekly dog sent home can be resumed that day even if it comes again much later")
+check(weekly.upcomingText(at: day(1, 5), calendar: gregorian) == "1月6日（三）、1月7日（四）、1月11日（一）" && wednesdays.upcomingText(at: day(1, 13), calendar: gregorian) == "1月20日（三）", "an upcoming weekly dog shows the dates it comes within 7 days")
+check(wentHome.upcomingText(at: day(1, 6, 16), calendar: gregorian) == "1月20日（三）", "a dog sent home shows its next date even if it is later")
+check(stay(day(3, 1), day(3, 2)).isListedAsUpcoming(at: day(1, 1), calendar: gregorian), "a single stay is listed as upcoming however far away it is")
 check(wednesdays.usualVisits(from: day(1, 6, 12), months: 1, calendar: gregorian) == [day(1, 6), day(1, 13), day(1, 20), day(1, 27), day(2, 3)], "canceled days are still offered for editing")
 var manySkipped = wednesdays; for d in [6, 13, 20, 27] { manySkipped.setSkipped(true, on: day(1, d), calendar: gregorian) }
 check(manySkipped.nextVisit(after: day(1, 1), calendar: gregorian) == day(2, 3), "several canceled days in a row are skipped")

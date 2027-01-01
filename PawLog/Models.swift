@@ -126,6 +126,32 @@ struct Dog: Identifiable, Codable, Hashable {
         return !isMine && date < calendar.startOfDay(for: stayStart)
     }
 
+    /// Whether to list the dog under the upcoming ones. A weekly dog is listed only if it comes within the next 7 days.
+    func isListedAsUpcoming(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard isUpcoming(at: date, calendar: calendar) else { return false }
+        // One sent home today stays listed until the day is over, because that is where you can resume it.
+        guard isWeekly, !canResume(at: date, calendar: calendar) else { return true }
+        return !upcomingVisits(after: date, calendar: calendar).isEmpty
+    }
+
+    /// The days a weekly dog comes within the 7 days after the day of the date, as starts of days.
+    func upcomingVisits(after date: Date, calendar: Calendar = .current) -> [Date] {
+        let today = calendar.startOfDay(for: date)
+        return (1...7).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }.filter { comes(on: $0, calendar: calendar) }
+    }
+
+    /// What to show under the upcoming dogs: the dates of a weekly dog's next visits, such as "1月4日（一）、1月7日（四）", or the dates of a single stay.
+    func upcomingText(at date: Date, calendar: Calendar = .current) -> String {
+        guard isWeekly else { return stayText }
+        var days = upcomingVisits(after: date, calendar: calendar)
+        // One sent home today is listed even if it comes again later than that.
+        if days.isEmpty, let next = nextVisit(after: date, calendar: calendar) { days = [next] }
+        return days.map {
+            let parts = calendar.dateComponents([.month, .day, .weekday], from: $0)
+            return "\(parts.month ?? 0)月\(parts.day ?? 0)日（\(Self.weekdayName(parts.weekday ?? 1))）"
+        }.joined(separator: "、")
+    }
+
     /// Whether the stay is over, by date or ended by hand. Never true for your own dog.
     func hasEnded(at date: Date, calendar: Calendar = .current) -> Bool {
         !isMine && !isStaying(at: date, calendar: calendar) && !isUpcoming(at: date, calendar: calendar)

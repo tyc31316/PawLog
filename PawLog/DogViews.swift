@@ -17,7 +17,7 @@ struct DogListView: View {
                 let now = max(context.date, .now)
                 let staying = store.dogs.filter { $0.isStaying(at: now) }
                     .sorted { $0.nextUpdateDue < $1.nextUpdateDue }
-                let upcoming = store.dogs.filter { $0.isUpcoming(at: now) }
+                let upcoming = store.dogs.filter { $0.isListedAsUpcoming(at: now) }
                     .sorted { $0.nextArrival(after: now) < $1.nextArrival(after: now) }
                 let mine = store.dogs.filter(\.isMine)
                 let endedCount = store.dogs.count { $0.hasEnded(at: now) }
@@ -44,7 +44,7 @@ struct DogListView: View {
                     if !upcoming.isEmpty {
                         Section("即將到來") {
                             ForEach(upcoming) { dog in
-                                DogRow(dog: dog, upcoming: true)
+                                DogRow(dog: dog, upcomingAt: now)
                                     // A weekly dog sent home today moves here, because it comes again.
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         if dog.canResume(at: now) {
@@ -137,7 +137,8 @@ private struct DogRow: View {
     let dog: Dog
     /// Shows how long ago the last update was; nil for dogs that are not staying.
     var now: Date?
-    var upcoming = false
+    /// Shows when the dog comes, as seen from that time; nil for dogs that are not upcoming.
+    var upcomingAt: Date?
 
     var body: some View {
         NavigationLink(value: dog.id) {
@@ -146,16 +147,21 @@ private struct DogRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(dog.name).font(.headline)
                     if let now { UpdateStatus(dog: dog, now: now) }
-                    else if upcoming {
-                        Text(dog.stayText).font(.subheadline).foregroundStyle(.secondary)
+                    else if let upcomingAt {
+                        Text(unbroken(dog.upcomingText(at: upcomingAt))).font(.subheadline).foregroundStyle(.secondary)
                     }
                     else if !dog.breed.isEmpty { Text(dog.breed).font(.subheadline).foregroundStyle(.secondary) }
-                    if upcoming || dog.isMine, dog.referenceFiles.isEmpty {
+                    if upcomingAt != nil || dog.isMine, dog.referenceFiles.isEmpty {
                         Text("還沒有參考照片").font(.footnote).foregroundStyle(.orange)
                     }
                 }
             }
         }
+    }
+
+    /// Word joiners keep each date on one line, so a long list only wraps between dates.
+    private func unbroken(_ dates: String) -> String {
+        dates.split(separator: "、").map { $0.map(String.init).joined(separator: "\u{2060}") }.joined(separator: "、")
     }
 }
 
