@@ -35,7 +35,7 @@ enum CleanupRules {
     static func isDone(_ dog: Dog, with date: Date, now: Date) -> Bool {
         if dog.isMine { return false }
         if let last = dog.lastUpdate, last >= date { return true }
-        return !dog.isStaying(at: now) && !dog.isUpcoming(at: now)
+        return dog.hasLeft(since: date, now: now)
     }
 
     static func group(_ photo: CleanupPhoto, dogs: [Dog], now: Date) -> CleanupGroup {
