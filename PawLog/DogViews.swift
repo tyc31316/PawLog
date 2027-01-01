@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DogListView: View {
     @EnvironmentObject private var store: Store
+    @Binding var path: NavigationPath
     @State private var adding = false
     @State private var addingDaysOff = false
     @State private var syncing = false
@@ -11,7 +12,7 @@ struct DogListView: View {
     @EnvironmentObject private var sync: CloudSync
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 // context.date can be up to a minute old, so a stay ended just now would still look active.
                 let now = max(context.date, .now)

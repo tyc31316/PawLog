@@ -44,7 +44,7 @@ The update text is written in English by Apple's on-device model from the select
 
 On the update screen, one button copies the text, puts the selected photos and videos in the 「狗狗更新」 (Dog updates) album, and opens Rover. The album's previous contents are replaced; nothing is deleted from the library. If the album can't be filled, the app asks before opening Rover.
 
-When you come back to the app, it asks whether the update was sent. 「傳了」 (Sent) records the update and restarts the reminder timer. 「還沒」 (Not yet) keeps the update screen open, and the app asks again the next time you return. Closing the update screen without confirming records nothing. If iOS closed the app while you were in Rover, it asks once at the next launch.
+When you come back to the app, it asks whether the update was sent. 「傳了」 (Sent) records the update, restarts the reminder timer and goes back to the list of dogs. 「還沒」 (Not yet) keeps the update screen open, and the app asks again the next time you return. Closing the update screen without confirming records nothing. If iOS closed the app while you were in Rover, it asks once at the next launch.
 
 To record an update without the update screen, tap 「標記已更新」 (Mark as updated) on the dog's page, or swipe right on a dog under 「照顧中」 (Staying) on the home screen; swiping all the way does it at once. It uses the current time, so earlier photos and events are left out of the next update. For 5 minutes, 「復原標記」 (Undo mark) takes its place and restores the previous update time; closing the app ends this early.
 

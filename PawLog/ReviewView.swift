@@ -118,6 +118,7 @@ struct ReviewView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.showDogList) private var showDogList
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = ReviewModel()
     @State private var draft = ""
@@ -181,6 +182,7 @@ struct ReviewView: View {
         .sentAlert(isPresented: $askingIfSent, dogName: dog.name) {
             store.confirmPending()
             dismiss()
+            showDogList()
         } notYet: {}
         .onChange(of: scenePhase) {
             // Only .background means the app was left; .inactive also happens for Control Center or a system prompt.

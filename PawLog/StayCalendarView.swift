@@ -3,13 +3,14 @@ import SwiftUI
 /// A month grid showing which dogs stay on which days, with the selected day's dogs below.
 struct StayCalendarView: View {
     @EnvironmentObject private var store: Store
+    @Binding var path: NavigationPath
     /// The month shown is always the one containing this day.
     @State private var selected = Calendar.current.startOfDay(for: .now)
     @State private var editing: DaysOffEdit?
     private let calendar = Calendar.current
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let today = calendar.startOfDay(for: max(context.date, .now))
                 List {
