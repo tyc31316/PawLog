@@ -28,6 +28,13 @@ struct CalendarStay: Identifiable, Hashable {
         dog.calendarEventID = id
         return dog
     }
+
+    /// The first and last day of the event as far as they can be chosen; nil if none of it can.
+    func days(within range: ClosedRange<Date>, calendar: Calendar = .current) -> ClosedRange<Date>? {
+        let first = max(calendar.startOfDay(for: start), range.lowerBound)
+        let last = min(calendar.startOfDay(for: lastMoment), range.upperBound)
+        return first <= last ? first...last : nil
+    }
 }
 
 /// Reads Apple Calendar. Never changes it.

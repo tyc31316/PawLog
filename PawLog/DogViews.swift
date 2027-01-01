@@ -4,6 +4,7 @@ import SwiftUI
 struct DogListView: View {
     @EnvironmentObject private var store: Store
     @State private var adding = false
+    @State private var addingDaysOff = false
     @State private var syncing = false
     @State private var cleaning = false
     @State private var askingIfSent = false
@@ -87,10 +88,16 @@ struct DogListView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    Button("加不接狗狗的日期", systemImage: "calendar.badge.minus") { addingDaysOff = true }
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("新增狗狗", systemImage: "plus") { adding = true }
                 }
             }
             .sheet(isPresented: $adding) { DogEditView(dog: Dog()) }
+            .sheet(isPresented: $addingDaysOff) {
+                DaysOffView(edit: DaysOffEdit(day: Calendar.current.startOfDay(for: .now), isRemoving: false))
+            }
             .sheet(isPresented: $cleaning) { CleanupView() }
             .sheet(isPresented: $syncing) { SyncView() }
         }
@@ -340,6 +347,8 @@ struct DogEditView: View {
     @State private var importing = false
     @State private var problem: String?
     @State private var confirmingDelete = false
+    /// Days you take no dogs that the stay would cover; not empty while asking whether to save anyway.
+    @State private var conflicts: Set<DayOff> = []
 
     init(dog: Dog) { _dog = State(initialValue: dog) }
 
@@ -367,7 +376,7 @@ struct DogEditView: View {
                                            in: dog.stayStart..., displayedComponents: .date)
                             }
                             NavigationLink { WeeklyDaysView(dog: $dog) } label: {
-                                let skipped = dog.usualVisits(from: .now, months: WeeklyDaysView.maxMonths).count { dog.isSkipped($0) }
+                                let skipped = dog.usualVisits(from: .now, months: WeeklyDaysView.maxMonths).count { dog.isSkipped($0) || store.daysOff.contains(DayOff($0)) }
                                 // An empty value would leave VoiceOver without a name for the row.
                                 if skipped > 0 { LabeledContent("調整來訪日期", value: "已取消 \(skipped) 天") }
                                 else { Text("調整來訪日期") }
@@ -381,7 +390,7 @@ struct DogEditView: View {
                     }
                 } header: { Text("基本資料") } footer: {
                     if dog.isMine { Text("沒有寄養日期，也不會提醒更新。照片隨時都會認牠，整理照片時不會放進待刪除。") }
-                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。") }
+                    else if dog.isWeekly { Text("當天來、當天走，會標在行事曆上未來一年的這幾天。某一天不來，就到「調整來訪日期」關掉；以後都不來了，就設定最後一天。不接狗狗的日子會自動取消。") }
                 }
                 Section {
                     if !dog.referenceFiles.isEmpty {
@@ -421,11 +430,10 @@ struct DogEditView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("儲存") {
-                        added.filter { !dog.referenceFiles.contains($0) }.forEach(store.removeReference)
                         dog.stayEnd = max(dog.stayStart, dog.stayEnd)
                         dog.weeklyEnd = dog.weeklyEnd.map { max(dog.stayStart, $0) }
-                        store.save(dog)
-                        dismiss()
+                        conflicts = dog.newConflicts(with: store.daysOff, replacing: store.dog(dog.id))
+                        if conflicts.isEmpty { save() }
                     }
                     .disabled(importing || dog.name.trimmingCharacters(in: .whitespaces).isEmpty || (dog.isWeekly && dog.weekdays?.isEmpty == true))
                 }
@@ -434,6 +442,10 @@ struct DogEditView: View {
             .onChange(of: picked) { _, items in
                 if !items.isEmpty { Task { await importReferences(items) } }
             }
+            .alert("這幾天不接狗狗", isPresented: Binding(get: { !conflicts.isEmpty }, set: { if !$0 { conflicts = [] } })) {
+                Button("取消", role: .cancel) {}
+                Button("仍要儲存") { save() }
+            } message: { Text("\(dog.name)的日期和不接狗狗的日子重疊：\(DayOff.list(conflicts))。確定要儲存嗎？") }
             .confirmationDialog("刪除後無法復原", isPresented: $confirmingDelete, titleVisibility: .visible) {
                 Button("刪除", role: .destructive) {
                     added.forEach(store.removeReference)
@@ -442,6 +454,12 @@ struct DogEditView: View {
                 }
             }
         }
+    }
+
+    private func save() {
+        added.filter { !dog.referenceFiles.contains($0) }.forEach(store.removeReference)
+        store.save(dog)
+        dismiss()
     }
 
     private var weekly: Binding<Bool> {
@@ -499,6 +517,7 @@ struct DogEditView: View {
 private struct WeeklyDaysView: View {
     /// As far as the calendar goes.
     static let maxMonths = StayCalendar.monthsAhead
+    @EnvironmentObject private var store: Store
     @Binding var dog: Dog
     @State private var months = 3
 
@@ -509,15 +528,17 @@ private struct WeeklyDaysView: View {
             ForEach(byMonth.keys.sorted(), id: \.self) { month in
                 Section {
                     ForEach(byMonth[month] ?? [], id: \.self) { day in
-                        let skipped = dog.isSkipped(day)
+                        let isOff = store.daysOff.contains(DayOff(day))
+                        let skipped = isOff || dog.isSkipped(day)
                         Toggle(isOn: Binding { !skipped } set: { dog.setSkipped(!$0, on: day) }) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(day, format: .dateTime.month().day().weekday(.wide))
                                     .strikethrough(skipped)
                                     .foregroundStyle(skipped ? .secondary : .primary)
-                                if skipped { Text("已取消").font(.footnote).foregroundStyle(.orange) }
+                                if skipped { Text(isOff ? "不接狗狗" : "已取消").font(.footnote).foregroundStyle(.orange) }
                             }
                         }
+                        .disabled(isOff)
                     }
                 } header: { Text(month, format: .dateTime.year().month(.wide)) }
             }

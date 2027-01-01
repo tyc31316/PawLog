@@ -187,6 +187,33 @@ func check(_ ok: Bool, _ name: String) { print(ok ? "PASS" : "FAIL", name); if !
     b.startCloud(); try await syncB(); try await syncA()
     check(!b.events(for: kuro.id).contains { $0.kind == .rest } && b.events(for: kuro.id).count == a.events(for: kuro.id).count, "starting again does not bring back what was deleted meanwhile")
 
+    // Days on which you take no dogs.
+    func dayOff(_ weeks: Int) -> DayOff { DayOff(Calendar.current.date(byAdding: .day, value: 7 * weeks, to: kuroDay)!) }
+    let kuroDay = Calendar.current.nextDate(after: .now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)!
+    func kuroComes(_ store: Store, _ weeks: Int) -> Bool { store.dog(kuro.id)!.comes(on: dayOff(weeks).date()!) }
+    a.addDaysOff([dayOff(0), dayOff(1)]); try await syncA(); try await syncB()
+    check(b.daysOff == [dayOff(0), dayOff(1)] && !kuroComes(a, 0) && !kuroComes(b, 1) && kuroComes(b, 2), "days off and the visits they cancel are known on both phones")
+    b.removeDaysOff([dayOff(0)], restoringVisits: true); b.removeDaysOff([dayOff(1)], restoringVisits: false); try await syncB(); try await syncA()
+    check(a.daysOff.isEmpty && kuroComes(a, 0) && !kuroComes(a, 1), "taking days back syncs, and visits return only if asked")
+    a.addDaysOff([dayOff(0)]); try await syncA(); try await syncB()
+    check(b.daysOff == [dayOff(0)], "a day taken back can be chosen again")
+    var hana = Dog(); hana.name = "Hana"; hana.weekdays = [2]; hana.stayStart = .now
+    b.save(hana); a.addDaysOff([dayOff(3)])
+    try await syncA(); try await syncB(); try await syncA()
+    check(!a.dog(hana.id)!.comes(on: dayOff(3).date()!) && !b.dog(hana.id)!.comes(on: dayOff(3).date()!) && !b.dog(hana.id)!.comes(on: dayOff(0).date()!)
+          && a.cloud!.dirty.isEmpty && b.cloud!.dirty.isEmpty, "a weekly dog added while the other phone takes the day off is canceled on both")
+
+    // An older version passed over days off and moved on.
+    let fileB = base.appendingPathComponent("b/data.json")
+    var old = try JSONSerialization.jsonObject(with: Data(contentsOf: fileB)) as! [String: Any]
+    old["daysOff"] = nil
+    var oldCloud = old["cloud"] as! [String: Any]; oldCloud["knowsDaysOff"] = nil; old["cloud"] = oldCloud
+    try JSONSerialization.data(withJSONObject: old).write(to: fileB)
+    let updated = Store(folder: base.appendingPathComponent("b"))
+    check(updated.canSave && updated.daysOff.isEmpty, "data from before days off can still be read")
+    try await updated.exchange(with: server)
+    check(updated.daysOff == [dayOff(0), dayOff(3)] && updated.dogs.count == b.dogs.count, "days off set before the other phone was updated still arrive")
+
     // The format sent to Firestore.
     var item = SyncItem(name: "dog-\(momo.id)", modified: t + 0.123456789, body: Data([0, 255]), date: t)
     var document: [String: Any] = ["name": "projects/p/databases/(default)/documents/items/\(item.name)", "fields": FirebaseDocument.fields(item)]

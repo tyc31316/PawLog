@@ -6,10 +6,14 @@ enum SyncName: Hashable {
     /// When the owner was last sent an update. Kept apart from the dog's data so simultaneous edits don't overwrite each other.
     case update(UUID)
     case photo(String)
+    /// Whether you take no dogs on that day. The name contains the day, so both phones use the same item.
+    /// Never marked as deleted when the day is taken back, because deletion would win over choosing the day again.
+    case dayOff(DayOff)
 
     init?(_ text: String) {
         if Self.isPhoto(text) { self = .photo(text); return }
         let parts = text.split(separator: "-", maxSplits: 1)
+        if parts.count == 2, parts[0] == "dayoff", let day = DayOff(text: String(parts[1])) { self = .dayOff(day); return }
         guard parts.count == 2, let id = UUID(uuidString: String(parts[1])) else { return nil }
         switch parts[0] {
         case "dog": self = .dog(id)
@@ -25,6 +29,7 @@ enum SyncName: Hashable {
         case .event(let id): "event-\(id)"
         case .update(let id): "update-\(id)"
         case .photo(let file): file
+        case .dayOff(let day): "dayoff-\(day.text)"
         }
     }
 
@@ -39,7 +44,7 @@ struct SyncItem: Equatable {
     var modified: Date
     /// Deleted items stay on the server without their content, so a phone that was offline for long still learns about it.
     var deleted = false
-    /// The dog or event as JSON.
+    /// The dog or event as JSON, or true or false for a day off.
     var body: Data?
     /// The time of an update; nil means the dog's first update was undone.
     var date: Date?
@@ -85,6 +90,8 @@ struct SyncState: Codable {
     var cursor: Date?
     /// The versions received around the cursor, so asking for them again changes nothing.
     var recent: [String: ServerTime] = [:]
+    /// nil if saved by a version that passed over days off.
+    var knowsDaysOff: Bool? = true
 
     /// A write can become visible slightly after one with a later time, so always ask again for the last few minutes.
     static let overlap: TimeInterval = 5 * 60
@@ -146,6 +153,8 @@ extension Store {
         case .photo(let file):
             guard let jpeg = try? Data(contentsOf: referenceURL(file)) else { return nil }
             item.image = jpeg
+        case .dayOff(let day):
+            item.body = try? encoder.encode(daysOff.contains(day))
         }
         return item
     }
@@ -166,6 +175,9 @@ extension Store {
                 }
                 if item.deleted { delete(name, &data, &cloud) } else { apply(item, name, &data, &cloud) }
             }
+            // One phone may add a weekly dog while the other takes the day off. Both phones come to the same result,
+            // so it isn't uploaded; that could overwrite a later edit of the dog that hasn't arrived yet.
+            for i in data.dogs.indices { data.dogs[i].cancelVisits(on: data.daysOff ?? []) }
             if let cursor = cloud.cursor {
                 cloud.recent = cloud.recent.filter { $0.value.date >= cursor.addingTimeInterval(-SyncState.overlap) }
             }
@@ -201,6 +213,11 @@ extension Store {
                 try jpeg.write(to: referenceURL(file), options: .atomic)
                 photoVersion += 1
             } catch { errorMessage = "無法儲存同步的照片：\(error.localizedDescription)" }
+        case .dayOff(let day):
+            guard let isOff = item.body.flatMap({ try? JSONDecoder().decode(Bool.self, from: $0) }) else { return }
+            var days = data.daysOff ?? []
+            if isOff { days.insert(day) } else { days.remove(day) }
+            data.daysOff = days
         }
     }
 
@@ -213,6 +230,7 @@ extension Store {
         case .event(let id): data.events.removeAll { $0.id == id }
         case .photo(let file): removeReference(file)
         case .update(let id): cloud.waitingUpdates[id] = nil
+        case .dayOff(let day): data.daysOff?.remove(day)
         }
     }
 

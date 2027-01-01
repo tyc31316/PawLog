@@ -5,6 +5,7 @@ struct StayCalendarView: View {
     @EnvironmentObject private var store: Store
     /// The month shown is always the one containing this day.
     @State private var selected = Calendar.current.startOfDay(for: .now)
+    @State private var editing: DaysOffEdit?
     private let calendar = Calendar.current
 
     var body: some View {
@@ -15,7 +16,7 @@ struct StayCalendarView: View {
                     Section {
                         VStack(spacing: 8) {
                             monthHeader(today: today)
-                            MonthGrid(dogs: store.dogs, today: today, selected: $selected)
+                            MonthGrid(dogs: store.dogs, daysOff: store.daysOff, today: today, selected: $selected)
                         }
                         .buttonStyle(.plain)
                         .padding(.vertical, 4)
@@ -26,7 +27,7 @@ struct StayCalendarView: View {
                         })
                     }
                     .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                    daySection
+                    daySection(today: today)
                 }
                 .contentMargins(.top, 8, for: .scrollContent)
                 // A new month may have begun while the app was open.
@@ -40,6 +41,7 @@ struct StayCalendarView: View {
             .navigationTitle("行事曆")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { DogDetailView(dogID: $0) }
+            .sheet(item: $editing) { DaysOffView(edit: $0) }
         }
     }
 
@@ -57,9 +59,17 @@ struct StayCalendarView: View {
         }
     }
 
-    private var daySection: some View {
+    private func daySection(today: Date) -> some View {
         let dogs = StayCalendar.dogs(store.dogs, on: selected)
+        let isOff = store.daysOff.contains(DayOff(selected))
         return Section {
+            if isOff {
+                HStack(spacing: 8) {
+                    Image(systemName: "nosign").accessibilityHidden(true)
+                    Text("這天不接狗狗")
+                }
+                .foregroundStyle(.red)
+            }
             if dogs.isEmpty { Text("這天沒有狗狗").foregroundStyle(.secondary) }
             ForEach(dogs) { dog in
                 NavigationLink(value: dog.id) {
@@ -81,6 +91,10 @@ struct StayCalendarView: View {
                         .font(.caption)
                     }
                 }
+            }
+            // Days off are added from the home screen; here they can only be taken back.
+            if isOff, selected >= today {
+                Button("恢復接狗狗…") { editing = DaysOffEdit(day: selected, isRemoving: true) }
             }
         } header: {
             HStack {
@@ -122,6 +136,7 @@ struct StayCalendarView: View {
 
 private struct MonthGrid: View {
     let dogs: [Dog]
+    let daysOff: Set<DayOff>
     let today: Date
     @Binding var selected: Date
     @ScaledMetric(relativeTo: .caption2) private var laneHeight: CGFloat = 16
@@ -174,6 +189,7 @@ private struct MonthGrid: View {
         let isSelected = day == selected
         let inMonth = calendar.isDate(day, equalTo: selected, toGranularity: .month)
         let names = StayCalendar.dogs(dogs, on: day).map(\.name)
+        let isOff = daysOff.contains(DayOff(day))
         return Button { selected = day } label: {
             VStack(spacing: 0) {
                 Text("\(calendar.component(.day, from: day))")
@@ -186,11 +202,18 @@ private struct MonthGrid: View {
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { if isOff { Rectangle().fill(.red.opacity(inMonth ? 0.12 : 0.05)) } }
+            .overlay(alignment: .topTrailing) {
+                if isOff {
+                    Image(systemName: "nosign").font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.red.opacity(inMonth ? 1 : 0.4)).padding(3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .disabled(!StayCalendar.range(today: today).contains(day))
         .accessibilityLabel(Text(day, format: .dateTime.month().day().weekday(.wide)))
-        .accessibilityValue(names.isEmpty ? "沒有狗狗" : names.joined(separator: "、"))
+        .accessibilityValue((isOff ? "不接狗狗，" : "") + (names.isEmpty ? "沒有狗狗" : names.joined(separator: "、")))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

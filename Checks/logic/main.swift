@@ -53,6 +53,8 @@ check(cal.component(.day, from: stay(.init(year: 2027, month: 1, day: 1), .init(
 var draft = Dog(); draft.name = "Typed"; draft.careNotes = "pills"; draft.weekdays = [2]
 let untitled = CalendarStay(id: "event", title: " ", start: timed.stayStart, end: timed.stayEnd)
 check(untitled.filling(draft).name == "Typed" && untitled.filling(draft).careNotes == "pills" && untitled.filling(draft).id == draft.id && !untitled.filling(draft).isWeekly, "choosing an event keeps what was already entered")
+func january(_ day: Int) -> Date { cal.date(from: .init(year: 2027, month: 1, day: day))! }
+check(untitled.days(within: january(2)...january(31), calendar: cal) == january(2)...january(3) && untitled.days(within: january(4)...january(31), calendar: cal) == nil, "an event in progress only fills in days from today on")
 let oldFile = Data(#"{"id":"\#(UUID())","name":"Old","breed":"","careNotes":"","stayStart":0,"stayEnd":0,"updateIntervalHours":6,"referenceFiles":[]}"#.utf8)
 check((try? JSONDecoder().decode(Dog.self, from: oldFile))?.name == "Old", "data from before calendar import still loads")
 
@@ -303,4 +305,27 @@ await Reminders.reschedule([goneHome], center: center)
 check(center.pending.isEmpty, "a stay ended by hand gets no reminder")
 await Reminders.reschedule([], center: center)
 check(center.pending.isEmpty, "deleting the last dog clears reminders")
+// Days on which you take no dogs.
+func off(_ days: Int...) -> Set<DayOff> { Set(days.map { DayOff(day(1, $0), calendar: gregorian) }) }
+check(DayOff(day(1, 5, 23), calendar: gregorian).text == "2027-01-05" && DayOff(text: "2027-01-05")?.date(calendar: gregorian) == day(1, 5)
+      && ["2027-02-30", "2027-1-5", "../../data", "2027-01-05x"].allSatisfy { DayOff(text: $0) == nil }, "days off are named by date, and other names are refused")
+var buddhist = Calendar(identifier: .buddhist); buddhist.timeZone = gregorian.timeZone
+check(DayOff(day(1, 5), calendar: buddhist).text == "2027-01-05" && DayOff(text: "2027-01-05")?.date(calendar: buddhist) == day(1, 5), "a phone with another calendar names the same day")
+check(DayOff.days(from: day(1, 5, 9), through: day(1, 7), calendar: gregorian) == off(5, 6, 7), "a range of days off includes both ends")
+check(DayOff.list(off(5, 6, 7, 10), calendar: gregorian) == "1月5日 – 1月7日、1月10日", "days in a row are listed together")
+let guest = stay(day(1, 5, 15), day(1, 8))
+check(guest.newConflicts(with: off(4, 8, 9), replacing: nil, today: day(1, 1), calendar: gregorian) == off(8), "a new stay warns about the days off it covers")
+check(guest.newConflicts(with: off(5, 8), replacing: nil, today: day(1, 6), calendar: gregorian) == off(8), "days off in the past don't matter")
+var longer = guest; longer.stayEnd = day(1, 9); longer.careNotes = "x"
+check(guest.newConflicts(with: off(8, 9), replacing: guest, today: day(1, 1), calendar: gregorian).isEmpty
+      && longer.newConflicts(with: off(8, 9), replacing: guest, today: day(1, 1), calendar: gregorian) == off(9), "an edit only warns about days it adds")
+var endedGuest = guest; endedGuest.endedAt = day(1, 6, 12); var extended = endedGuest; extended.stayEnd = day(1, 9)
+check(extended.newConflicts(with: off(9), replacing: endedGuest, today: day(1, 6), calendar: gregorian) == off(9), "new dates of a stay ended early are compared in full")
+var canceled = weekly; canceled.cancelVisits(on: off(5, 6, 11), calendar: gregorian)
+check(!canceled.comes(on: day(1, 6), calendar: gregorian) && !canceled.comes(on: day(1, 11), calendar: gregorian) && canceled.comes(on: day(1, 7), calendar: gregorian)
+      && canceled.skippedDays?.count == 2 && weekly.newConflicts(with: off(6), replacing: nil, today: day(1, 1), calendar: gregorian).isEmpty, "a weekly dog's visits on days off are canceled without a warning")
+check(canceled.canceledVisits(among: off(5, 6, 7), calendar: gregorian) == off(6), "only canceled visits can be restored")
+var unchanged = guest; unchanged.cancelVisits(on: off(6), calendar: gregorian)
+var ownDog = guest; ownDog.isMine = true
+check(unchanged == guest && ownDog.newConflicts(with: off(6), replacing: nil, today: day(1, 1), calendar: gregorian).isEmpty, "single stays are never changed, and your own dog doesn't conflict")
 exit(failed == 0 ? 0 : 1)

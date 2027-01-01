@@ -19,6 +19,8 @@ final class Store: ObservableObject {
         var pending: PendingUpdate?
         /// Photos you chose not to clean up, so they are not preselected again. nil in files from older versions.
         var kept: Set<String>?
+        /// Days you take no dogs. nil in files from older versions.
+        var daysOff: Set<DayOff>?
         /// nil when sync is off; files from older versions don't have this field either.
         var cloud: SyncState?
         /// nil in files from before ownUpdate was kept.
@@ -52,6 +54,7 @@ final class Store: ObservableObject {
     var confirmed: [String: Set<UUID>] { data.confirmed }
     var pending: PendingUpdate? { data.pending }
     var kept: Set<String> { data.kept ?? [] }
+    var daysOff: Set<DayOff> { data.daysOff ?? [] }
     var cloud: SyncState? { data.cloud }
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("PawLog")) {
@@ -64,6 +67,12 @@ final class Store: ObservableObject {
                     // Older versions didn't record which phone sent the last update, so continue from there.
                     for i in data.dogs.indices { data.dogs[i].ownUpdate = data.dogs[i].lastUpdate }
                     data.tracksOwnUpdates = true
+                }
+                if data.cloud != nil, data.cloud?.knowsDaysOff == nil {
+                    // Older versions passed over the days off they received, so ask for everything once more.
+                    data.cloud?.cursor = nil
+                    data.cloud?.recent = [:]
+                    data.cloud?.knowsDaysOff = true
                 }
             }
         } catch {
@@ -82,6 +91,7 @@ final class Store: ObservableObject {
 
     func save(_ dog: Dog) {
         var dog = dog
+        dog.cancelVisits(on: daysOff)
         var oldFiles: Set<String> = []
         if let i = data.dogs.firstIndex(where: { $0.id == dog.id }) {
             oldFiles = Set(data.dogs[i].referenceFiles)
@@ -89,9 +99,7 @@ final class Store: ObservableObject {
             dog.lastUpdate = data.dogs[i].lastUpdate
             dog.ownUpdate = data.dogs[i].ownUpdate
             // New dates replace an end set by hand.
-            let old = data.dogs[i]
-            if dog.stayStart != old.stayStart || dog.stayEnd != old.stayEnd
-                || dog.weekdays != old.weekdays || dog.weeklyEnd != old.weeklyEnd { dog.endedAt = nil }
+            if dog.hasOtherDates(than: data.dogs[i]) { dog.endedAt = nil }
             data.dogs[i] = dog
         } else {
             data.dogs.append(dog)
@@ -116,6 +124,38 @@ final class Store: ObservableObject {
         mark(.dog(dog.id), deleted: true)
         data.forget(dog.id)
         persist()
+    }
+
+    /// Marks days on which you take no dogs, and cancels the visits of weekly dogs on them.
+    func addDaysOff(_ days: Set<DayOff>) {
+        let new = days.subtracting(daysOff)
+        data.daysOff = daysOff.union(new)
+        for day in new { mark(.dayOff(day)) }
+        changeDogs { $0.cancelVisits(on: days) }
+        persist()
+    }
+
+    /// Takes dogs on these days again. Weekly dogs only come back if their visits are restored too.
+    func removeDaysOff(_ days: Set<DayOff>, restoringVisits: Bool) {
+        let removed = days.intersection(daysOff)
+        data.daysOff = daysOff.subtracting(removed)
+        for day in removed { mark(.dayOff(day)) }
+        if restoringVisits {
+            changeDogs { dog in
+                for day in dog.canceledVisits(among: removed) {
+                    if let date = day.date() { dog.setSkipped(false, on: date) }
+                }
+            }
+        }
+        persist()
+    }
+
+    private func changeDogs(_ change: (inout Dog) -> Void) {
+        for i in data.dogs.indices {
+            let old = data.dogs[i]
+            change(&data.dogs[i])
+            if data.dogs[i] != old { mark(.dog(old.id)) }
+        }
     }
 
     func add(_ event: CareEvent) {
@@ -230,6 +270,7 @@ final class Store: ObservableObject {
             for file in dog.referenceFiles { mark(.photo(file), modified: earliest) }
         }
         for event in data.events { mark(.event(event.id), modified: earliest) }
+        for day in daysOff { mark(.dayOff(day), modified: earliest) }
         persist()
     }
 
